@@ -2080,11 +2080,8 @@ export default function ClientDetail() {
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground mt-1">
-              <span className="flex items-center gap-1">
-                <Phone className="h-3.5 w-3.5" />
-                {client.phone_e164}
-              </span>
               {[
+                { label: "Telefone", value: client.phone_e164, icon: Phone, extra: "" },
                 ...(client.emails?.length ? [{
                   label: "E-mail",
                   value: typeof client.emails[0] === "object" && client.emails[0] !== null
@@ -2093,7 +2090,6 @@ export default function ClientDetail() {
                   icon: Mail,
                   extra: client.emails.length > 1 ? ` +${client.emails.length - 1}` : "",
                 }] : []),
-                { label: "Instagram", value: client.instagram ? `@${client.instagram.replace(/^@/, '')}` : "", icon: Instagram, extra: "" },
               ].filter((contact) => contact.value).map(({ label, value, icon: ContactIcon, extra }) => (
                 <Tooltip key={label}>
                   <TooltipTrigger asChild>
@@ -2117,6 +2113,28 @@ export default function ClientDetail() {
                   <TooltipContent>Copiar {label.toLowerCase()}</TooltipContent>
                 </Tooltip>
               ))}
+              {client.instagram && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      asChild
+                      variant="ghost"
+                      className="h-auto min-w-0 max-w-full justify-start gap-1 rounded-none p-0 text-left text-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground hover:underline"
+                    >
+                      <a
+                        href={`https://www.instagram.com/${encodeURIComponent(client.instagram.replace(/^@/, '').trim())}/`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Abrir Instagram: @${client.instagram.replace(/^@/, '')}`}
+                      >
+                        <Instagram className="h-3.5 w-3.5 shrink-0" />
+                        <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">@{client.instagram.replace(/^@/, '')}</span>
+                      </a>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Abrir Instagram em nova guia</TooltipContent>
+                </Tooltip>
+              )}
               {client.company_name && (
                 <span className="flex items-center gap-1">
                   <Building2 className="h-3.5 w-3.5" />
