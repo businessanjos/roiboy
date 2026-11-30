@@ -1,5 +1,9 @@
 # Roadmap — Processos do CS
 
+## Marcos de clínicas ativas no Leaderboard
+- [x] Faixa abaixo dos rankings com marcos 10, 100, 500 e 1.000, progresso por etapa e quantidade atual da mesma leitura de Assinaturas; paleta e privacidade preservadas, sem consultas extras ao provedor ou alterações de dados/permissões.
+- [x] 36 testes passaram; painel autenticado mostra 16 clínicas ativas na última leitura, marco 10 atingido e 84 para cem. Conferidos celular 390, desktop 1440 e TV 1920 nos dois temas, sem erros ou vendedores cortados; compilação OK, sem publicar.
+
 ## Ranking compacto com recorrência na TV
 - [x] Nome e venda alinhados, produtos e recorrência discreta no mesmo rodapé; ranking compacto mantém todos os vendedores e ajusta escala à altura disponível, sem alterar valores ou outros gráficos.
 - [x] 41 testes passaram; ranking real conferido em 1920×1080, 1366×768 e 802×674 claro/escuro e celular 390px. Jonathan e Everton visíveis na apresentação sem corte de linhas/laterais; totais R$ 105.916,67 e recorrência R$ 12.500 preservados. Compilação OK, sem escritas reais ou publicação.

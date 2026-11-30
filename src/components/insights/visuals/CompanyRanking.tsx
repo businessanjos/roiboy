@@ -11,6 +11,8 @@ import { rankingRecurringRows, rankingRecurringValue } from '@/lib/insights/rank
 import type { PayPortfolio } from '@/lib/sales/payPortfolio';
 import { useInsightsFilters } from '@/hooks/useInsightsFilters';
 import './CompanyRanking.css';
+import { ClinicMilestoneBar } from './ClinicMilestoneBar';
+import { payDay, portfolioMetrics } from '@/lib/sales/payPortfolio';
 
 interface Props {
   data: RankingPoint[];
@@ -46,6 +48,10 @@ export function CompanyRanking({ data, companyIds, ...rankingProps }: Props) {
     },
   });
   const unlinked = visibleData.filter(row => !row.companyId);
+  const today = payDay(new Date().toISOString());
+  const activeClinics = stored.data && !stored.data.partial && today
+    ? portfolioMetrics(stored.data, today, { from: null, to: today }).activeClinics
+    : null;
   const unlinkedValue = unlinked.reduce((total, row) => total + row.value, 0);
   const format = (value: number) => value.toLocaleString('pt-BR', {
     ...(rankingProps.formatting.type === 'currency' ? { style: 'currency', currency: 'BRL' } : {}),
@@ -93,6 +99,9 @@ export function CompanyRanking({ data, companyIds, ...rankingProps }: Props) {
           );
         })}
       </div>
+      {hasRecurring && <ClinicMilestoneBar count={activeClinics} loading={stored.isLoading}
+        stale={Boolean(stored.data && Date.now() - Date.parse(stored.data.generatedAt) > 15 * 60 * 1000)}
+        palette={rankingProps.appearance?.colorPalette} blur={rankingProps.privacy?.blurNumbers} />}
       {unlinked.length > 0 && (
         <p className={`shrink-0 border-t border-border pt-2 text-xs text-muted-foreground ${rankingProps.privacy?.blurNumbers ? 'blur-md select-none' : ''}`}>
           Sem empresa vinculada: {unlinked.reduce((total, row) => total + (row.count ?? 0), 0)} vendas · {format(unlinkedValue)}
