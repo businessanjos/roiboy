@@ -141,7 +141,7 @@ export default function DealTransferRequests() {
   );
 
   return (
-    <div className="p-4 md:p-6 space-y-4 max-w-4xl">
+    <div className="w-full min-w-0 p-4 md:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold flex items-center gap-2">
