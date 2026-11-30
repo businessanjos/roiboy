@@ -1,6 +1,6 @@
-export const CLINIC_MILESTONES = [10, 100, 500, 1000] as const;
+export const CLINIC_MILESTONES = [10, 50, 70, 100, 200, 300, 500] as const;
 
-/** Equal milestone segments; interpolate within the current segment, not a linear 0–1000 scale. */
+/** Equal milestone segments; interpolate within the current segment, not a linear 0–500 scale. */
 export function clinicMilestoneProgress(count: number) {
   const current = Math.max(0, Math.floor(count));
   const nextIndex = CLINIC_MILESTONES.findIndex(goal => current < goal);
