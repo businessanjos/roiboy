@@ -26,11 +26,15 @@ import {
   MessageSquare,
   Inbox,
   CalendarCheck,
+  Settings2,
+  ArrowLeft,
 } from "lucide-react";
 import { LoadingScreen } from "@/components/ui/loading-screen";
 import { usePaginationState } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
 import { PushNotificationPreferences } from "@/components/notifications/PushNotificationPreferences";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 const TAB_ICONS: Record<NotificationTabId, typeof Inbox> = {
   all: Inbox,
@@ -45,9 +49,15 @@ const TABS = NOTIFICATION_TABS.map((tab) => ({ ...tab, icon: TAB_ICONS[tab.id] }
 
 type TabId = NotificationTabId;
 
-const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) {
+interface NotificationsProps {
+  embedded?: boolean;
+  onNavigate?: () => void;
+}
+
+const Notifications = forwardRef<HTMLDivElement, NotificationsProps>(function Notifications({ embedded = false, onNavigate }, ref) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabId>("all");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const {
     unreadCount,
     loading,
@@ -101,6 +111,7 @@ const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) 
       await markAsRead(notification.id);
     }
     if (notification.link) {
+      onNavigate?.();
       navigate(notification.link);
     }
   };
@@ -117,21 +128,35 @@ const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) 
     }
   };
 
-  if (loading || (pageLoading && pageRows.length === 0)) {
-    return <LoadingScreen message="Carregando notificações..." fullScreen={false} />;
-  }
-
   return (
-    <div ref={ref} className="container max-w-3xl py-6 space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          <Bell className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-semibold">Notificações</h1>
-          {unreadCount > 0 && (
+    <div ref={ref} className={cn("flex min-h-0 flex-col", embedded ? "h-full pt-[env(safe-area-inset-top)]" : "container max-w-3xl py-6 gap-4")}>
+      <div className={cn("flex shrink-0 items-center justify-between gap-2", embedded && "border-b px-4 py-4 pr-16")}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {settingsOpen ? (
+            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => setSettingsOpen(false)} aria-label="Voltar às notificações">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          ) : <Bell className="h-5 w-5 shrink-0 text-primary" />}
+          <h1 className="text-lg font-semibold">{settingsOpen ? "Preferências" : "Notificações"}</h1>
+          {!settingsOpen && unreadCount > 0 && (
             <Badge variant="default">{unreadCount} não lidas</Badge>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        {!settingsOpen && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="Configurações de notificações" onClick={() => setSettingsOpen(true)}>
+                <Settings2 className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Configurações de notificações</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+
+      {settingsOpen ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
           {notificationPermission === "default" && (
             <Button 
               variant="outline" 
@@ -156,22 +181,24 @@ const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) 
             </Badge>
           )}
         </div>
-      </div>
-
-      {/* Push notification preferences - always visible */}
       <PushNotificationPreferences />
+        </div>
+      ) : (
+      <>
 
       {/* Category tabs */}
-      <div className="flex gap-1 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none">
+      <div className={cn("flex shrink-0 gap-1 overflow-x-auto pb-1 scrollbar-none", embedded ? "px-4 pt-3" : "-mx-1 px-1")}>
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const count = tabCounts[tab.id];
           const isActive = activeTab === tab.id;
           return (
-            <button
+            <Button
               key={tab.id}
+              variant="ghost"
+              size="sm"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
+              className={`h-8 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
                 isActive
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -188,13 +215,13 @@ const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) 
                   {count}
                 </span>
               )}
-            </button>
+            </Button>
           );
         })}
       </div>
 
       {unreadCount > 0 && (
-        <div className="flex justify-end">
+        <div className={cn("flex shrink-0 justify-end", embedded && "px-4 py-2")}>
           <Button variant="outline" size="sm" onClick={markAllAsRead}>
             <CheckCheck className="h-4 w-4 mr-2" />
             Marcar todas como lidas
@@ -202,7 +229,10 @@ const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) 
         </div>
       )}
 
-      {pageRows.length === 0 ? (
+      <div className={cn("min-h-0 flex-1", embedded && "overflow-y-auto overscroll-contain px-4 py-3")}>
+      {loading || (pageLoading && pageRows.length === 0) ? (
+        <LoadingScreen message="Carregando notificações..." fullScreen={false} />
+      ) : pageRows.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <Bell className="h-12 w-12 text-muted-foreground/30 mb-4" />
@@ -286,8 +316,13 @@ const Notifications = forwardRef<HTMLDivElement>(function Notifications(_, ref) 
           ))}
         </div>
       )}
+      </div>
       {pageRows.length > 0 && (
+        <div className={cn("shrink-0", embedded && "border-t p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]")}>
         <PagerFor state={pg} itemLabel="notificações" />
+        </div>
+      )}
+      </>
       )}
     </div>
   );

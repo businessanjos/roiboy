@@ -1,5 +1,9 @@
 # Roadmap — Processos do CS
 
+## Notificações sobre a tela atual
+- [x] Sino abre painel sobreposto no computador e no celular, preservando a página atual; links das notificações mantêm seus destinos e fecham o painel.
+- [x] Ativação e preferências reunidas no ícone de configuração; 18 testes passaram e sessão autenticada com 20 notificações conferida em 1440, 651 e 390 px: abertura, preferências, retorno e fechamento sem mudar a URL. Compilação OK, sem erros de execução, alterações de regras ou publicação.
+
 ## Legibilidade do ranking acima dos marcos
 - [x] Mais altura e proporção para o ranking na TV; margens dos marcos compactadas, mantendo barra grossa, largura das colunas, vendedores e dados.
 - [x] 35 testes passaram; painel autenticado conferido em 1920, 1440, 588 e 390 px, claro/escuro. Anjos passou de 13 para 19 px na TV e de 10 para 19 px na apresentação estreita antes da escala; todos os vendedores visíveis, sem corte dos demais painéis. Compilação OK; dados preservados, sem publicar.

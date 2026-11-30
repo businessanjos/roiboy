@@ -34,7 +34,7 @@ import { SearchTrigger } from "@/components/ui/global-search";
 import { isInsightsDashboardRoute } from "@/lib/insights/presentationRoute";
 
 
-export function GlobalHeader() {
+export function GlobalHeader({ onOpenNotifications }: { onOpenNotifications: () => void }) {
   const { currentUser } = useCurrentUser();
   const { unreadCount } = useNotifications();
   const { pendingCount, overdueCount } = usePendingTasksCount();
@@ -137,7 +137,8 @@ export function GlobalHeader() {
                 variant="ghost"
                 size="icon"
                 className="h-9 w-9 relative"
-                onClick={() => navigate("/notifications")}
+                onClick={onOpenNotifications}
+                aria-label="Notificações"
               >
                 <Bell className="h-4 w-4" />
                 {totalBadgeCount > 0 && (

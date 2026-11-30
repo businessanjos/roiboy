@@ -22,7 +22,7 @@ const iconBtn =
  * profundidade da rota, título da tela + contexto, busca, notificações e avatar.
  * Todos os alvos de toque têm 44x44.
  */
-export function MobileAppHeader() {
+export function MobileAppHeader({ onOpenNotifications }: { onOpenNotifications: () => void }) {
   const { currentSector, clearSector } = useSector();
   const navItems = useSectorNavItems();
   const { currentUser } = useCurrentUser();
@@ -98,7 +98,7 @@ export function MobileAppHeader() {
         <Button variant="ghost" size="icon"
           type="button"
           className={iconBtn}
-          onClick={() => navigate("/notifications")}
+          onClick={onOpenNotifications}
           aria-label={totalBadgeCount > 0 ? `Notificações (${totalBadgeCount})` : "Notificações"}
         >
           <Bell className="h-5 w-5" aria-hidden />

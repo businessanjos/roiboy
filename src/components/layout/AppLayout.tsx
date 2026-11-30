@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { Outlet, Navigate, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { MAIN_SCROLL_ID } from "@/lib/navigation/scrollMain";
@@ -30,6 +30,9 @@ import { NewVersionDialog } from "@/components/system/NewVersionDialog";
 import { isTrafficAgencyUser } from "@/lib/agency";
 import { useVisualViewportHeight } from "@/hooks/useVisualViewportHeight";
 import { useMainScrollRestoration } from "@/hooks/useMainScrollRestoration";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+
+const Notifications = lazy(() => import("@/pages/Notifications"));
 
 function MainScrollRestoration() {
   useMainScrollRestoration();
@@ -43,6 +46,7 @@ export function AppLayout() {
   const { helpOpen, setHelpOpen } = useKeyboardShortcuts();
   const [loadingTimeout, setLoadingTimeout] = useState(false);
   const [forceRender, setForceRender] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { currentSector } = useSector();
   const location = useLocation();
   const { currentUser } = useCurrentUser();
@@ -179,11 +183,11 @@ export function AppLayout() {
       <NotificationsProvider>
         <div className="flex flex-col h-[var(--app-vh,100dvh)] lg:h-[100dvh] w-full bg-background overflow-hidden">
           <div className="hidden lg:block">
-            <GlobalHeader />
+            <GlobalHeader onOpenNotifications={() => setNotificationsOpen(true)} />
           </div>
           <TrialBanner />
           {/* O ROY zAPP tem cabeçalho e navegação próprios no mobile. */}
-          {!isRoyZapp && <MobileAppHeader />}
+          {!isRoyZapp && <MobileAppHeader onOpenNotifications={() => setNotificationsOpen(true)} />}
 
           <div className="flex flex-row flex-1 w-full min-h-0 overflow-hidden gap-4">
             <Sidebar />
@@ -207,6 +211,15 @@ export function AppLayout() {
           </div>
           
           <MobileTabBar />
+
+          <Sheet open={notificationsOpen} onOpenChange={setNotificationsOpen}>
+            <SheetContent side="right" className="flex h-[var(--app-vh,100dvh)] w-full flex-col gap-0 p-0 sm:max-w-xl" aria-describedby={undefined}>
+              <SheetTitle className="sr-only">Notificações</SheetTitle>
+              <Suspense fallback={<LoadingScreen message="Carregando notificações..." fullScreen={false} />}>
+                <Notifications embedded onNavigate={() => setNotificationsOpen(false)} />
+              </Suspense>
+            </SheetContent>
+          </Sheet>
 
           {/* Global Search Dialog */}
           <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
