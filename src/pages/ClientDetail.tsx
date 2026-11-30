@@ -2042,8 +2042,8 @@ export default function ClientDetail() {
 
 
       {/* Header */}
-      <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
-        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-3 sm:flex-nowrap sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap sm:gap-4">
           <ClientAvatarUpload
             clientId={client.id}
             clientName={client.full_name}
@@ -2058,7 +2058,7 @@ export default function ClientDetail() {
             onLogoChange={(url) => setClient({ ...client, logo_url: url })}
             size="lg"
           />
-          <div className="min-w-0 flex-1 basis-full sm:basis-[140px]">
+          <div className="min-w-0 flex-1 basis-[140px]">
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <h1 className="text-xl sm:text-2xl font-bold text-foreground truncate flex items-center gap-2">
                 <span className="truncate">{client.full_name}</span>
@@ -2067,14 +2067,6 @@ export default function ClientDetail() {
                 <ContractRenewalBadge clientId={client.id} />
               </h1>
               
-              <Button 
-                variant="ghost" 
-                size="sm" 
-                className="h-7 px-2"
-                onClick={openEditInfoDialog}
-              >
-                <Edit2 className="h-3.5 w-3.5" />
-              </Button>
 
               <Button
                 variant="outline"
@@ -2087,66 +2079,48 @@ export default function ClientDetail() {
                 Renegociar
               </Button>
             </div>
-            <div className="mt-2 flex min-w-0 flex-col items-start gap-0 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground mt-1">
+              <span className="flex items-center gap-1">
+                <Phone className="h-3.5 w-3.5" />
+                {client.phone_e164}
+              </span>
               {[
-                { label: "Telefone", value: client.phone_e164, icon: Phone },
-                ...(client.emails ?? []).map((entry) => ({
+                ...(client.emails?.length ? [{
                   label: "E-mail",
-                  value: typeof entry === "object" && entry !== null
-                    ? String((entry as { email?: string }).email ?? "")
-                    : entry,
+                  value: typeof client.emails[0] === "object" && client.emails[0] !== null
+                    ? String((client.emails[0] as { email?: string }).email ?? "")
+                    : String(client.emails[0]),
                   icon: Mail,
-                })),
-                { label: "Instagram", value: client.instagram ? `@${client.instagram.replace(/^@/, '')}` : "", icon: Instagram },
-              ].filter((contact) => contact.value).map(({ label, value, icon: ContactIcon }, index) => (
-                <div key={`${label}-${index}`} className="flex w-full min-w-0 items-center gap-1">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        className="group h-auto min-h-11 min-w-0 max-w-full justify-start gap-2 px-1 py-2 text-left font-normal text-muted-foreground hover:text-foreground"
-                        aria-label={`Copiar ${label.toLowerCase()}: ${value}`}
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(value);
-                            toast.success(`${label} copiado!`);
-                          } catch {
-                            toast.error(`Não foi possível copiar ${label.toLowerCase()}. Tente novamente.`);
-                          }
-                        }}
-                      >
-                        <ContactIcon className="shrink-0" />
-                        <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{value}</span>
-                        <Copy className="shrink-0 opacity-40 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Copiar {label.toLowerCase()}</TooltipContent>
-                  </Tooltip>
-                  {label === "Instagram" && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0">
-                          <a
-                            href={`https://www.instagram.com/${value.replace(/^@/, '')}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Abrir perfil no Instagram"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Abrir perfil no Instagram</TooltipContent>
-                    </Tooltip>
-                  )}
-                </div>
+                  extra: client.emails.length > 1 ? ` +${client.emails.length - 1}` : "",
+                }] : []),
+                { label: "Instagram", value: client.instagram ? `@${client.instagram.replace(/^@/, '')}` : "", icon: Instagram, extra: "" },
+              ].filter((contact) => contact.value).map(({ label, value, icon: ContactIcon, extra }) => (
+                <Tooltip key={label}>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      className="h-auto min-w-0 max-w-full justify-start gap-1 rounded-none p-0 text-left text-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground hover:underline"
+                      aria-label={`Copiar ${label.toLowerCase()}: ${value}`}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(value);
+                          toast.success(`${label} copiado!`);
+                        } catch {
+                          toast.error(`Não foi possível copiar ${label.toLowerCase()}. Tente novamente.`);
+                        }
+                      }}
+                    >
+                      <ContactIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{value}{extra}</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Copiar {label.toLowerCase()}</TooltipContent>
+                </Tooltip>
               ))}
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               {client.company_name && (
                 <span className="flex items-center gap-1">
                   <Building2 className="h-3.5 w-3.5" />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{client.company_name}</span>
+                  <span className="truncate max-w-[120px]">{client.company_name}</span>
                 </span>
               )}
               {client.city && client.state && (
