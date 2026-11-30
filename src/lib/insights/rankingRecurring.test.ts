@@ -83,10 +83,26 @@ describe('recorrência recebida abaixo do ranking Anjos', () => {
   it('não presume que uma venda sem data de ganho é antiga', () => {
     expect(calculate(monthly, null)).toBe(0);
   });
-  it('usa o calendário de Brasília na virada do mês', () => {
+  it('a data de ganho segue o calendário de Brasília na virada do mês', () => {
     expect(calculate(monthly, '2026-11-01T01:00:00Z')).toBe(3500);
-    expect(calculate({ ...monthly, invoices: [{ ...monthly.invoices[0], paidAt: '2026-11-01T01:00:00Z' }] })).toBe(0);
-    expect(calculate({ ...monthly, invoices: [{ ...monthly.invoices[0], paidAt: '2026-12-01T01:00:00Z' }] })).toBe(3500);
+    expect(calculate(monthly, '2026-11-01T03:00:00Z')).toBe(0);
+  });
+  it('a parcela cobrada no dia 1º conta no mês da cobrança, mesmo sendo noite do dia anterior em Brasília', () => {
+    const paidOn = (paidAt: string) => calculate({ ...monthly, invoices: [{ ...monthly.invoices[0], paidAt }] });
+    expect(paidOn('2026-11-01T02:12:31.000Z')).toBe(3500);
+    expect(paidOn('2026-10-01T00:44:14.000Z')).toBe(0);
+    expect(paidOn('2026-12-01T01:00:00Z')).toBe(0);
+  });
+  it('duas vendas antigas que pagaram a parcela de R$ 2.500 no mês somam R$ 5.000', () => {
+    const paid = (id: string, paidAt: string): PortfolioContract => ({ ...monthly, id, cycleCents: 250000, invoices: [{ id, situation: 'pago', amountCents: 250000, paidAt, dueDate: null }] });
+    const portfolio: PayPortfolio = { ...snapshot, clinics: [
+      { ...snapshot.clinics[0], dealId: 'saulo', sellerId: 'jonathan', wonAt: '2026-10-06T03:00:00+00:00', contracts: [paid('saulo', '2026-11-06T14:06:57.000Z')] },
+      { ...snapshot.clinics[0], dealId: 'josiane', sellerId: 'jonathan', wonAt: '2026-09-30T03:00:00+00:00', contracts: [paid('josiane', '2026-11-01T02:12:31.000Z')] },
+    ] };
+    expect(rankingRecurringValue({ sellerIds: ['jonathan'] }, portfolio, '2026-11-30')).toBe(5000);
+  });
+  it('venda nova de 01/11 não entra na recorrência mesmo com a parcela paga no mesmo dia', () => {
+    expect(calculate({ ...monthly, invoices: [{ ...monthly.invoices[0], paidAt: '2026-11-01T15:07:52.000Z' }] }, '2026-11-01T03:00:00+00:00')).toBe(0);
   });
   it('não mistura vendedores com o mesmo nome', () => {
     const sameNames = { ...snapshot, clinics: snapshot.clinics.map(c => ({ ...c, sellerName: 'Darlan' })) };

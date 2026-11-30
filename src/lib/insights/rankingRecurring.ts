@@ -2,6 +2,17 @@ import { payDay, type PayPortfolio } from '@/lib/sales/payPortfolio';
 import { isHiddenTechnicalPerson } from '@/lib/peopleVisibility';
 import type { RankingPoint } from './companyRanking';
 
+/**
+ * Receipt month as the payment provider records it (UTC calendar day of the charge).
+ * A charge billed on the 1st late at night in Brasília still belongs to that month's installment.
+ */
+function receiptDay(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : null;
+}
+
 /** Cash received in the selected month from recurring sales won before that month. */
 export function rankingRecurringValue(row: Pick<RankingPoint, 'sellerIds'>, snapshot: PayPortfolio | null | undefined, endDate?: string): number | null {
   const day = payDay(endDate) ?? payDay(snapshot?.generatedAt);
@@ -15,7 +26,7 @@ export function rankingRecurringValue(row: Pick<RankingPoint, 'sellerIds'>, snap
     for (const contract of clinic.contracts) {
       if (contract.kind !== 'mensal' && contract.kind !== 'anual') continue;
       for (const invoice of contract.invoices) {
-        const paidDay = invoice.situation === 'pago' ? payDay(invoice.paidAt) : null;
+        const paidDay = invoice.situation === 'pago' ? receiptDay(invoice.paidAt) : null;
         if (!paidDay || paidDay.slice(0, 7) !== month || invoice.amountCents == null) continue;
         payments.set(`${contract.source}:${invoice.id}`, invoice.amountCents);
       }

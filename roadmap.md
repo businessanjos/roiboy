@@ -416,3 +416,4 @@
 ## Metas por vendedor em Gestão > Metas & Incentivos
 - [x] Aba ajustada: seletor de empresa (Eternum Club / Anjos), produtos atuais de cada empresa, visão por Quantidade ou R$, cadastro de meta em quantidade e em reais. 6 testes; conferido no app sem salvar.
 - [ ] Organizar as metas em si (valores por vendedor, uso no ranking do Insights e Meta da Empresa por empresa): aguardando Lucas, que pediu para tratar depois da aba.
+- [ ] Recorrência Anjos: confirmar com o Lucas qual é a 4ª clínica do Darlan em novembro (aguardando resposta; leitura de pagamentos é de 28/11).
