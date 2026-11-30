@@ -15,10 +15,10 @@ interface Props {
 export function ClinicMilestoneBar({ count, loading, stale, palette, blur }: Props) {
   const progress = count === null ? null : clinicMilestoneProgress(count);
   return (
-    <section aria-label="Conquistas do Programa Clínica Ryka" className="clinic-milestones shrink-0 border-t border-border pt-3"
+    <section aria-label="Conquistas do Programa Clínica Ryka" className="clinic-milestones shrink-0 border-t border-border pt-2"
       style={{ '--clinic-accent': insightPaletteColors(palette)[0] } as CSSProperties}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Trophy className="h-4 w-4 shrink-0 text-[var(--clinic-accent)]" aria-hidden="true" />
           <span className="font-semibold text-foreground">Programa Clínica Ryka</span>
           <span className={`tabular-nums text-muted-foreground ${blur ? 'blur-md select-none' : ''}`}>
@@ -30,7 +30,7 @@ export function ClinicMilestoneBar({ count, loading, stale, palette, blur }: Pro
           {stale && ' · Última leitura'}
         </span>}
       </div>
-      <div className={`relative mt-3 pb-1 ${blur ? 'blur-md select-none' : ''}`}>
+      <div className={`relative mt-1 ${blur ? 'blur-md select-none' : ''}`}>
         <div role="progressbar" aria-label="Progresso pelos marcos de clínicas ativas" aria-valuemin={0} aria-valuemax={1000}
           aria-valuenow={count === null ? undefined : Math.min(count, 1000)} aria-valuetext={count === null ? 'Contagem indisponível' : `${count} clínicas ativas`}
           className="absolute left-0 right-0 top-2 h-2 rounded-full bg-muted">
@@ -40,7 +40,7 @@ export function ClinicMilestoneBar({ count, loading, stale, palette, blur }: Pro
           {CLINIC_MILESTONES.map((goal, index) => {
             const reached = count !== null && count >= goal;
             const Icon = reached ? Check : index === 3 ? Trophy : Flag;
-            return <li key={goal} className="flex flex-col items-end gap-1">
+            return <li key={goal} className="flex flex-col items-end gap-0.5">
               <span className={`flex h-6 w-6 items-center justify-center rounded-full border-2 border-background ${reached ? 'bg-background text-[var(--clinic-accent)]' : 'bg-background text-muted-foreground'}`}>
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               </span>

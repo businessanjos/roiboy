@@ -570,7 +570,9 @@ export function InsightsGrid({ visuals, onLayoutChange, readOnly = false, onUpda
 
   if (visuals.length === 0) return null;
 
-  if (isMobile) {
+  // Fitted presentation keeps its measured TV rows even in a narrow preview.
+  // The ordinary mobile stack has no height reporting and squeezes rankings.
+  if (isMobile && !(readOnly && fitHeight)) {
     return (
       <MobileInsightsGrid
         visuals={visuals}

@@ -8,7 +8,7 @@ describe('seller board TV row allocation', () => {
     const r = tvRowSizing(ranking, true, { minHeight: 300, weight: 10 });
     const calls = tvRowSizing([{ chart_type: 'call_commercial' }], true, { minHeight: 300, weight: 9 });
     const stacked = tvRowSizing([{ chart_type: 'bar', config: { stackBy: '_custom' } }], true, { minHeight: 300, weight: 14 });
-    expect(r).toEqual({ minHeight: 560, weight: 1.9 });
+    expect(r).toEqual({ minHeight: 640, weight: 2.3 });
     expect(calls).toEqual({ minHeight: 250, weight: 0.7 });
     expect(stacked).toEqual({ minHeight: 300, weight: 1 });
     expect(tvRowSizing([{ chart_type: 'bar_stacked' }], true, { minHeight: 300, weight: 14 })).toEqual(stacked);

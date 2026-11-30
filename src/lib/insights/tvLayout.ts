@@ -14,7 +14,7 @@ export function hasCompanyRanking(visual: TvVisualShape): boolean {
  */
 export function tvRowSizing(visuals: TvVisualShape[], sellerBoard: boolean, fallback: { minHeight: number; weight: number }) {
   if (!sellerBoard) return fallback;
-  if (visuals.some(hasCompanyRanking)) return { minHeight: 560, weight: 1.9 };
+  if (visuals.some(hasCompanyRanking)) return { minHeight: 640, weight: 2.3 };
   if (visuals.every(v => v.chart_type === 'call_commercial')) return { minHeight: 250, weight: 0.7 };
   // Stacked bars also need room for their legend, totals and seller labels.
   if (visuals.some(v => v.chart_type === 'bar_stacked' || (v.chart_type === 'bar' && (v.config?.stackBy || v.config?.stackByCustomField)))) return { minHeight: 300, weight: 1 };

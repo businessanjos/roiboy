@@ -1,5 +1,9 @@
 # Roadmap — Processos do CS
 
+## Legibilidade do ranking acima dos marcos
+- [x] Mais altura e proporção para o ranking na TV; margens dos marcos compactadas, mantendo barra grossa, largura das colunas, vendedores e dados.
+- [x] 35 testes passaram; painel autenticado conferido em 1920, 1440, 588 e 390 px, claro/escuro. Anjos passou de 13 para 19 px na TV e de 10 para 19 px na apresentação estreita antes da escala; todos os vendedores visíveis, sem corte dos demais painéis. Compilação OK; dados preservados, sem publicar.
+
 ## Marcos de clínicas ativas no Leaderboard
 - [x] Faixa abaixo dos rankings com marcos 10, 100, 500 e 1.000, progresso por etapa e quantidade atual da mesma leitura de Assinaturas; paleta e privacidade preservadas, sem consultas extras ao provedor ou alterações de dados/permissões.
 - [x] 36 testes passaram; painel autenticado mostra 16 clínicas ativas na última leitura, marco 10 atingido e 84 para cem. Conferidos celular 390, desktop 1440 e TV 1920 nos dois temas, sem erros ou vendedores cortados; compilação OK, sem publicar.
