@@ -33,7 +33,7 @@ export function ClinicMilestoneBar({ count, loading, stale, palette, blur }: Pro
       <div className={`relative mt-3 pb-1 ${blur ? 'blur-md select-none' : ''}`}>
         <div role="progressbar" aria-label="Progresso pelos marcos de clínicas ativas" aria-valuemin={0} aria-valuemax={1000}
           aria-valuenow={count === null ? undefined : Math.min(count, 1000)} aria-valuetext={count === null ? 'Contagem indisponível' : `${count} clínicas ativas`}
-          className="absolute left-0 right-0 top-2.5 h-1 rounded-full bg-muted">
+          className="absolute left-0 right-0 top-2 h-2 rounded-full bg-muted">
           {progress && <div className="h-full rounded-full bg-[var(--clinic-accent)] motion-safe:transition-[width] motion-safe:duration-700" style={{ width: `${progress.percent}%` }} />}
         </div>
         <ol className="relative grid grid-cols-4">
