@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Check, History, Loader2, Maximize2, MessageCircle, Minimize2, RefreshCw, Search, Target, Trophy } from "lucide-react";
@@ -18,6 +18,7 @@ import type { CheckpointRow } from "@/hooks/useClientCheckins";
 import { CLINIC_GOAL_BANDS, clinicGoalMissingPercent, clinicGoalProgress, compareClosestToGoal, matchesClinicGoalBand, type ClinicGoalBand } from "@/lib/cs/clinicGoalMetrics";
 import { cn } from "@/lib/utils";
 import { CsGoalContactSheet, type CsGoalContact } from "./CsGoalContactSheet";
+import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const monthLabel = (month: string) => format(new Date(`${month}-01T12:00:00`), "MMMM/yyyy", { locale: ptBR });
@@ -32,7 +33,7 @@ const SORTS = [
 
 type Tone = "reached" | "near" | "open";
 
-function GoalLine({ revenue, goal, tone }: { revenue: number | null; goal: number | null; tone?: Tone }) {
+function GoalLine({ revenue, goal, tone, editor }: { revenue: number | null; goal: number | null; tone?: Tone; editor?: ReactNode }) {
   const progress = clinicGoalProgress(revenue, goal);
   const resolved: Tone = tone ?? (progress.reached ? "reached" : (clinicGoalMissingPercent(progress) ?? 100) <= 10 ? "near" : "open");
   const hasGoal = goal !== null && goal > 0;
@@ -40,8 +41,8 @@ function GoalLine({ revenue, goal, tone }: { revenue: number | null; goal: numbe
     <div className="min-w-0 flex-1">
       <div className="flex items-baseline justify-between gap-3 text-xs tabular-nums">
         <p className="min-w-0 truncate text-muted-foreground">
-          {revenue !== null && <span className="text-sm font-semibold text-foreground">{brl(revenue)}</span>}
-          {hasGoal ? `${revenue !== null ? " de " : "Meta "}${brl(goal)}` : revenue !== null ? " · Sem meta" : "Sem meta"}
+          {editor ?? (revenue !== null && <span className="text-sm font-semibold text-foreground">{brl(revenue)}</span>)}
+          {hasGoal ? `${revenue !== null ? " de " : editor ? " · Meta " : "Meta "}${brl(goal)}` : revenue !== null || editor ? " · Sem meta" : "Sem meta"}
         </p>
         {progress.percent !== null && <span className={cn("shrink-0 text-muted-foreground", progress.reached && "font-medium text-success")}>{progress.reached ? progress.exceeded ? `Superou em ${brl(progress.exceeded)}` : "Meta batida" : `Faltam ${brl(progress.remaining ?? 0)}`}</span>}
       </div>
@@ -204,7 +205,7 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
                   {last && <span className="hidden shrink-0 xl:inline">· check {last.userName.split(" ")[0]} {format(new Date(last.at), "dd/MM HH:mm")}</span>}
                 </p>
               </div>
-              <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} /></div>
+              <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} editor={<ClinicRevenueEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-sm" />} /></div>
               <div className="col-start-3 row-start-1 flex items-center justify-end gap-0.5 md:col-start-4">
                 {units.length > 1 && <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Ver filiais de ${row.full_name}`} aria-expanded={openUnits.has(row.client_id)} onClick={() => toggleUnits(row.client_id)}>{openUnits.has(row.client_id) ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</Button>}
                 {row.checks.length > 0 && <CheckHistory name={row.full_name} checks={row.checks} />}

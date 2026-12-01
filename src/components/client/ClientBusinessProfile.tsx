@@ -27,6 +27,10 @@ import {
   LineChart as LineChartIcon,
 } from "lucide-react";
 import { ClientClinicGoalsCard } from "./ClientClinicGoalsCard";
+import { useQueryClient } from "@tanstack/react-query";
+import { refreshClientRevenueViews, useClientClinicGoalHistory } from "@/hooks/useCsClinicGoals";
+import { parseCurrencyInput, saveClientMonthRevenue } from "@/lib/cs/clientRevenue";
+import { resolveClinicRevenue } from "@/lib/cs/clinicGoalMetrics";
 import { readClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
 import { RevenueHistoryDialog } from "./RevenueHistoryDialog";
 import { PracticeAreaSelect } from "@/components/PracticeAreaSelect";
@@ -139,13 +143,6 @@ const monthLabel = (yyyyMm: string | null | undefined) => {
   } catch {
     return yyyyMm;
   }
-};
-
-const parseCurrencyInput = (raw: string): number | null => {
-  if (!raw) return null;
-  const cleaned = raw.replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "");
-  const n = parseFloat(cleaned);
-  return Number.isFinite(n) ? n : null;
 };
 
 const growthPct = (initial: number | null, current: number | null) => {
@@ -399,8 +396,21 @@ export function ClientBusinessProfile({
     return map;
   }, [history, client?.current_revenue_month, client?.current_revenue]);
 
-  const selectedMonthRevenue = revenueByMonth.has(selectedMonth)
-    ? (revenueByMonth.get(selectedMonth) as number)
+  // O que aparece no card: o valor informado pela equipe permanece; o do Clínica Ryka só vale quando é maior.
+  const queryClient = useQueryClient();
+  const clinicHistory = useClientClinicGoalHistory(clientId);
+  const rykaByMonth = useMemo(() => new Map((clinicHistory.data?.rows ?? []).filter((r) => Number(r.revenue_brl) > 0).map((r) => [r.period_month.slice(0, 7), Number(r.revenue_brl)])), [clinicHistory.data]);
+  const shownRevenueByMonth = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const month of new Set([...revenueByMonth.keys(), ...rykaByMonth.keys()])) {
+      const value = resolveClinicRevenue(revenueByMonth.get(month), rykaByMonth.get(month)).revenue;
+      if (value !== null) map.set(month, value);
+    }
+    return map;
+  }, [revenueByMonth, rykaByMonth]);
+
+  const selectedMonthRevenue = shownRevenueByMonth.has(selectedMonth)
+    ? (shownRevenueByMonth.get(selectedMonth) as number)
     : null;
 
   // Inicializa o mês exibido com o mês do último faturamento registrado (só uma vez)
@@ -425,40 +435,14 @@ export function ClientBusinessProfile({
 
     setSaving(true);
     try {
-      if (value == null) {
-        await supabase
-          .from("client_revenue_history")
-          .delete()
-          .eq("client_id", client.id)
-          .eq("month", selectedMonth);
-      } else {
-        const { error } = await supabase.from("client_revenue_history").upsert(
-          {
-            client_id: client.id,
-            account_id: client.account_id,
-            month: selectedMonth,
-            revenue: value,
-            created_by: currentUser.id,
-            ...(notes !== undefined ? { notes } : {}),
-          } as any,
-          { onConflict: "client_id,month" }
-        );
-        if (error) throw error;
+      await saveClientMonthRevenue({ clientId: client.id, accountId: client.account_id, userId: currentUser.id, month: selectedMonth, value, notes });
+      refreshClientRevenueViews(queryClient, client.id);
+      const ryka = rykaByMonth.get(selectedMonth);
+      if (value != null && ryka != null && ryka > value) {
+        toast.info(`Salvo. O Clínica Ryka informou ${currency(ryka)}, que é maior, então é ele que aparece.`);
+        await fetchAll();
+        return;
       }
-
-      // O card "atual" sempre reflete o mês mais recente preenchido
-      const months = new Map(revenueByMonth);
-      if (value == null) months.delete(selectedMonth);
-      else months.set(selectedMonth, value);
-      const sorted = Array.from(months.keys()).sort();
-      const latest = sorted[sorted.length - 1] || null;
-      await supabase
-        .from("clients")
-        .update({
-          current_revenue: latest ? (months.get(latest) as number) : null,
-          current_revenue_month: latest,
-        } as any)
-        .eq("id", client.id);
 
       toast.success(value == null ? "Faturamento removido" : "Faturamento atualizado");
       await fetchAll();
@@ -501,6 +485,7 @@ export function ClientBusinessProfile({
       return;
     }
     toast.success("Histórico atualizado");
+    refreshClientRevenueViews(queryClient, client.id);
     setEditingId(null);
     setRowDraft({ month: format(new Date(), "yyyy-MM"), revenue: "", notes: "" });
     fetchAll();
@@ -515,6 +500,7 @@ export function ClientBusinessProfile({
       return;
     }
     toast.success("Removido");
+    refreshClientRevenueViews(queryClient, clientId);
     fetchAll();
   };
 
@@ -670,7 +656,7 @@ export function ClientBusinessProfile({
                 <MonthYearSelect
                   value={selectedMonth}
                   onChange={setSelectedMonth}
-                  filledMonths={new Set(revenueByMonth.keys())}
+                  filledMonths={new Set(shownRevenueByMonth.keys())}
                 />
               </div>
               <InlineCurrencyInput
@@ -913,7 +899,7 @@ export function ClientBusinessProfile({
         }}
       />
 
-      <ClientClinicGoalsCard clientId={clientId} />
+      <ClientClinicGoalsCard clientId={clientId} clientName={client.full_name} onRevenueSaved={fetchAll} />
       </>
     );
   }

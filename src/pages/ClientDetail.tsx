@@ -1,5 +1,6 @@
 import { visiblePeopleQuery } from "@/lib/peopleVisibility";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
+import { useClientRevenueChanges } from "@/hooks/useCsClinicGoals";
 import { usePagedList } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -325,6 +326,28 @@ function mapCheckinsToEvents(rows: any[]): TimelineEvent[] {
   });
 }
 
+const revenueBrl = (value: number) => Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Alterações de faturamento (ficha ou Metas & faturamento) como registros discretos da linha do tempo. */
+function mapRevenueChangesToEvents(rows: any[]): TimelineEvent[] {
+  return rows.map((row: any) => {
+    const month = new Date(`${String(row.month).slice(0, 7)}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+    const before = row.old_revenue != null ? ` (antes ${revenueBrl(row.old_revenue)})` : "";
+    return {
+      id: `revenue-change-${row.id}`,
+      type: "field_change" as const,
+      title: "Faturamento",
+      timestamp: row.created_at,
+      metadata: {
+        user_name: row.users?.name,
+        user_avatar: row.users?.avatar_url,
+        field_name: `o faturamento de ${month}`,
+        new_value: row.new_revenue != null ? `${revenueBrl(row.new_revenue)}${before}` : `sem valor${before}`,
+      },
+    };
+  });
+}
+
 function mapLifeEventsToEvents(rows: any[]): TimelineEvent[] {
   return rows.map((event: any) => ({
     id: event.id,
@@ -440,6 +463,12 @@ export default function ClientDetail() {
   const [loadingMoreTimeline, setLoadingMoreTimeline] = useState(false);
   // Eventos já carregados por fonte paginável da timeline, para recombinar ao "carregar anteriores"
   const timelineEventsRef = useRef<Record<string, TimelineEvent[]>>({});
+  const revenueChanges = useClientRevenueChanges(id);
+  const timelineWithRevenue = useMemo(() => {
+    const extra = mapRevenueChangesToEvents(revenueChanges.data ?? []);
+    if (!extra.length) return timeline;
+    return [...timeline, ...extra].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }, [timeline, revenueChanges.data]);
   // Próximo offset e flag de esgotamento por fonte paginável
   const timelinePageRef = useRef<Record<TimelineSourceKey, { offset: number; done: boolean }>>({
     messages: { offset: 0, done: false },
@@ -2721,7 +2750,7 @@ export default function ClientDetail() {
                 </CardHeader>
                 <CardContent className="pt-4">
                   <Timeline 
-                    events={timeline} 
+                    events={timelineWithRevenue} 
                     clientId={id!} 
                     clientName={client?.full_name}
                     onCommentAdded={refreshTimeline}

@@ -10,6 +10,7 @@ const stat = (revenue: number, goal: number, units: unknown[] = []) => ({ revenu
 vi.mock("@/hooks/useCsClinicGoals", () => ({
   useCsClinicGoals: () => ({ isLoading: false, isFetching: false, isError: false, refetch: vi.fn(), data: { stats: new Map([["longe", stat(100, 1000, [unit("m", "Matriz Longe"), unit("f", "Filial Longe")])], ["perto", stat(960, 1000, [unit("u", "Unidade única")])], ["bateu", stat(1200, 1000)]]), phones: new Map(), photos: new Map(), conversations: new Map() } }),
   useCsClinicGoalChecks: () => ({ data: state.checks }),
+  useSaveClientMonthRevenue: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCsClinicGoalCheckActions: () => ({ add: { mutateAsync: add }, undo: { mutate: vi.fn() }, refresh: vi.fn() }),
 }));
 vi.mock("@/hooks/usePersistedFilter", () => ({ usePersistedFilter: (_p: string, _f: string, value: unknown) => [value, vi.fn()] }));

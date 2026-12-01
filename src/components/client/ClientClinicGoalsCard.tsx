@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Target } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useClientClinicGoalHistory } from "@/hooks/useCsClinicGoals";
 import { buildClinicGoalYear, clinicGoalMissingPercent, clinicGoalProgress, type ClinicGoalMonth, type ClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
 import { cn } from "@/lib/utils";
+import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const monthDate = (month: string) => new Date(`${month}-01T12:00:00`);
@@ -29,7 +30,7 @@ const ACCESS: Record<ClinicRykaAccess, { label: string; cls: string; dot: string
   none: { label: "Sem acesso", cls: "text-muted-foreground", dot: "bg-muted-foreground/50" },
 };
 
-function MonthBar({ item, compact }: { item: Pick<ClinicGoalMonth, "revenue" | "goal">; compact?: boolean }) {
+function MonthBar({ item, compact, editor }: { item: Pick<ClinicGoalMonth, "revenue" | "goal">; compact?: boolean; editor?: ReactNode }) {
   const progress = clinicGoalProgress(item.revenue, item.goal);
   const hasGoal = item.goal !== null && item.goal > 0;
   const missing = clinicGoalMissingPercent(progress);
@@ -38,8 +39,8 @@ function MonthBar({ item, compact }: { item: Pick<ClinicGoalMonth, "revenue" | "
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs tabular-nums text-muted-foreground">
         <p className="min-w-0">
-          {item.revenue !== null && <span className={cn("font-semibold text-foreground", compact ? "text-sm" : "text-xl")}>{brl(item.revenue)}</span>}
-          {hasGoal ? `${item.revenue !== null ? " de " : "Meta "}${brl(item.goal as number)}` : item.revenue !== null ? " · Sem meta cadastrada" : "Sem meta cadastrada"}
+          {editor ?? (item.revenue !== null && <span className={cn("font-semibold text-foreground", compact ? "text-sm" : "text-xl")}>{brl(item.revenue)}</span>)}
+          {hasGoal ? `${item.revenue !== null ? " de " : editor ? " · Meta " : "Meta "}${brl(item.goal as number)}` : item.revenue !== null || editor ? " · Sem meta cadastrada" : "Sem meta cadastrada"}
         </p>
         {progress.percent !== null && <span className={cn(progress.reached && "font-medium text-success")}>{progress.reached ? progress.exceeded ? `Superou em ${brl(progress.exceeded)}` : "Meta batida" : `Faltam ${brl(progress.remaining ?? 0)}`}</span>}
       </div>
@@ -52,14 +53,15 @@ function MonthBar({ item, compact }: { item: Pick<ClinicGoalMonth, "revenue" | "
 }
 
 /** Meta do mês, meses do ano e gráfico anual da cliente, com a situação dela no Clínica Ryka. */
-export function ClientClinicGoalsCard({ clientId }: { clientId: string }) {
+export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onRevenueSaved }: { clientId: string; clientName?: string; onRevenueSaved?: () => void }) {
   const query = useClientClinicGoalHistory(clientId);
   const currentYear = new Date().getFullYear();
   const [month, setMonth] = useState(format(new Date(), "yyyy-MM"));
   const year = Number(month.slice(0, 4));
   const rows = query.data?.rows ?? [];
-  const firstYear = Math.min(currentYear, ...rows.map(row => Number(row.period_month.slice(0, 4))));
-  const months = buildClinicGoalYear(rows, year);
+  const firstYear = Math.min(currentYear, ...rows.map(row => Number(row.period_month.slice(0, 4))), ...(query.data?.manual ?? []).map(row => Number(String(row.month).slice(0, 4))).filter(Boolean));
+  const editor = (className: string) => <ClinicRevenueEditor clientId={clientId} clientName={clientName} month={month} value={selected} className={className} onSaved={onRevenueSaved} />;
+  const months = buildClinicGoalYear(rows, year, query.data?.manual);
   const selected = months[Number(month.slice(5)) - 1];
   const access = ACCESS[query.data?.access.status ?? "none"];
   const lastLogin = query.data?.access.lastLoginAt;
@@ -72,7 +74,7 @@ export function ClientClinicGoalsCard({ clientId }: { clientId: string }) {
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10"><Target className="h-4 w-4 text-primary" /></span>
-          <div className="min-w-0"><h3 className="text-base font-semibold">Metas & faturamento</h3><p className="text-xs text-muted-foreground">Meta e realizado informados pelo Clínica Ryka</p></div>
+          <div className="min-w-0"><h3 className="text-base font-semibold">Metas & faturamento</h3><p className="text-xs text-muted-foreground">Meta e realizado do Clínica Ryka; o faturamento pode ser ajustado pela equipe</p></div>
         </div>
         {query.data && <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <span>Clínica Ryka</span>
@@ -84,7 +86,8 @@ export function ClientClinicGoalsCard({ clientId }: { clientId: string }) {
       {query.isLoading ? <p role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Carregando metas…</p> : query.isError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar as metas. <button type="button" className="underline" onClick={() => void query.refetch()}>Tentar de novo</button></p> : <>
         <div>
           <p className="mb-1.5 text-xs font-medium text-muted-foreground">Meta de {longMonth(month)}</p>
-          {selected.hasData ? <MonthBar item={selected} /> : <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">Sem faturamento nem meta registrados neste mês.</p>}
+          {selected.hasData ? <MonthBar item={selected} editor={editor("text-xl")} /> : <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">Sem faturamento nem meta registrados neste mês.{editor("text-sm")}</p>}
+          {selected.adjusted && <p className="mt-1.5 text-xs text-muted-foreground">Valor informado pela equipe{selected.rykaRevenue !== null ? ` · Clínica Ryka informou ${brl(selected.rykaRevenue)}` : ""}</p>}
           {selected.units.length > 1 && <ul className="mt-3 space-y-2 border-l pl-3">{selected.units.map(unit => <li key={unit.id} className="grid items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]"><span className="truncate text-xs">{unit.name}</span><MonthBar item={unit} compact /></li>)}</ul>}
         </div>
 

@@ -445,3 +445,8 @@
 - [x] Aba ajustada: seletor de empresa (Eternum Club / Anjos), produtos atuais de cada empresa, visão por Quantidade ou R$, cadastro de meta em quantidade e em reais. 6 testes; conferido no app sem salvar.
 - [ ] Organizar as metas em si (valores por vendedor, uso no ranking do Insights e Meta da Empresa por empresa): aguardando Lucas, que pediu para tratar depois da aba.
 - [ ] Recorrência Anjos: confirmar com o Lucas qual é a 4ª clínica do Darlan em novembro (aguardando resposta; leitura de pagamentos é de 28/11).
+
+## Faturamento editável pela consultora
+- [x] Clique no valor (ficha e Metas & faturamento) para informar ou corrigir o faturamento do mês; vale o da consultora, e o do Clínica Ryka só quando for maior. Ficha, linha do tempo e aba de metas mostram o mesmo número.
+- [x] Cada alteração entra na linha do tempo da cliente (quem, quando, de quanto para quanto). Simulação desfeita confirmou o registro; telas conferidas sem salvar nada em cliente real.
+- [ ] Salvar um valor real e ver a linha na linha do tempo: não executado para não alterar faturamento de cliente real. Avisos de "meta batida" seguem só o valor do Clínica Ryka.

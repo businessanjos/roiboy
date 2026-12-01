@@ -99,21 +99,40 @@ export function readClinicRykaAccess(provision: { ryka_response?: unknown } | nu
   return { status, lastLoginAt: typeof response.last_login_at === "string" && response.last_login_at ? response.last_login_at : null };
 }
 
-export interface ClinicGoalMonth {
+export interface ClinicRevenue {
+  revenue: number | null;
+  rykaRevenue: number | null;
+  manualRevenue: number | null;
+  /** Vale o valor informado pela equipe (maior que o do Clínica Ryka, ou único). */
+  adjusted: boolean;
+}
+
+const numeric = (value: unknown) => value === null || value === undefined || value === "" ? null : amount(Number(value));
+
+/** O valor informado pela equipe permanece; o do Clínica Ryka só vale quando é maior que ele. */
+export function resolveClinicRevenue(manual: unknown, ryka: unknown): ClinicRevenue {
+  const manualRevenue = numeric(manual);
+  const rykaRevenue = numeric(ryka);
+  const adjusted = manualRevenue !== null && (rykaRevenue === null || manualRevenue > rykaRevenue);
+  return { revenue: adjusted ? manualRevenue : rykaRevenue, rykaRevenue, manualRevenue, adjusted };
+}
+
+export interface ClinicGoalMonth extends ClinicRevenue {
   month: string;
   hasData: boolean;
-  revenue: number | null;
   goal: number | null;
   units: ClinicGoalUnit[];
 }
 
-/** Os 12 meses de um ano para a ficha da cliente; meses sem envio do Clínica Ryka ficam vazios, nunca zerados. */
-export function buildClinicGoalYear(rows: { period_month: string; revenue_brl: number | null; raw_payload: unknown }[], year: number): ClinicGoalMonth[] {
+/** Os 12 meses de um ano para a ficha da cliente; meses sem envio nem valor informado ficam vazios, nunca zerados. */
+export function buildClinicGoalYear(rows: { period_month: string; revenue_brl: number | null; raw_payload: unknown }[], year: number, manual: { month: string; revenue: unknown }[] = []): ClinicGoalMonth[] {
   const byMonth = new Map(rows.map(row => [row.period_month.slice(0, 7), row]));
+  const manualByMonth = new Map(manual.map(row => [String(row.month).slice(0, 7), row.revenue]));
   return Array.from({ length: 12 }, (_, index) => {
     const month = `${year}-${String(index + 1).padStart(2, "0")}`;
     const row = byMonth.get(month);
-    if (!row) return { month, hasData: false, revenue: null, goal: null, units: [] };
-    return { month, hasData: true, revenue: amount(row.revenue_brl), ...readClinicGoalDetails(row.raw_payload) };
+    const revenue = resolveClinicRevenue(manualByMonth.get(month), row?.revenue_brl);
+    if (!row) return { month, hasData: revenue.revenue !== null, ...revenue, goal: null, units: [] };
+    return { month, hasData: true, ...revenue, ...readClinicGoalDetails(row.raw_payload) };
   });
 }

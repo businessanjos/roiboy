@@ -73,7 +73,7 @@ describe("faixas e ordem das metas", () => {
   });
 });
 
-import { buildClinicGoalYear, readClinicRykaAccess } from "./clinicGoalMetrics";
+import { buildClinicGoalYear, readClinicRykaAccess, resolveClinicRevenue } from "./clinicGoalMetrics";
 
 describe("ficha da cliente: histórico de metas", () => {
   it("mostra a situação que o Clínica Ryka informou, não a do provisionamento", () => {
@@ -90,5 +90,17 @@ describe("ficha da cliente: histórico de metas", () => {
     expect(year).toHaveLength(12);
     expect(year[10]).toMatchObject({ month: "2026-11", hasData: true, revenue: 38810, goal: 80000 });
     expect(year[11]).toMatchObject({ month: "2026-12", hasData: false, revenue: null, goal: null });
+  });
+  it("o valor da consultora permanece; o do Clínica Ryka só vale quando é maior", () => {
+    expect(resolveClinicRevenue(50000, 38810)).toMatchObject({ revenue: 50000, adjusted: true, rykaRevenue: 38810 });
+    expect(resolveClinicRevenue(50000, 61000)).toMatchObject({ revenue: 61000, adjusted: false, manualRevenue: 50000 });
+    expect(resolveClinicRevenue(50000, null)).toMatchObject({ revenue: 50000, adjusted: true });
+    expect(resolveClinicRevenue(null, 38810)).toMatchObject({ revenue: 38810, adjusted: false });
+    expect(resolveClinicRevenue(null, null).revenue).toBeNull();
+  });
+  it("mês só com valor informado pela equipe aparece na ficha, com a meta do Clínica Ryka quando existe", () => {
+    const year = buildClinicGoalYear([{ period_month: "2026-11-01", revenue_brl: 38810, raw_payload: { version: 1, goal_brl: 80000, units: [] } }], 2026, [{ month: "2026-11", revenue: 50000 }, { month: "2026-03", revenue: "1200" }]);
+    expect(year[10]).toMatchObject({ revenue: 50000, goal: 80000, adjusted: true, rykaRevenue: 38810 });
+    expect(year[2]).toMatchObject({ hasData: true, revenue: 1200, goal: null });
   });
 });

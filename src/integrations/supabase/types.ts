@@ -3763,6 +3763,55 @@ export type Database = {
           },
         ]
       }
+      client_revenue_changes: {
+        Row: {
+          account_id: string
+          changed_by: string | null
+          client_id: string
+          created_at: string
+          id: string
+          month: string
+          new_revenue: number | null
+          old_revenue: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          changed_by?: string | null
+          client_id: string
+          created_at?: string
+          id?: string
+          month: string
+          new_revenue?: number | null
+          old_revenue?: number | null
+        }
+        Update: {
+          account_id?: string
+          changed_by?: string | null
+          client_id?: string
+          created_at?: string
+          id?: string
+          month?: string
+          new_revenue?: number | null
+          old_revenue?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_revenue_changes_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "active_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_revenue_changes_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       client_revenue_history: {
         Row: {
           account_id: string
