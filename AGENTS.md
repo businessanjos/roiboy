@@ -50,4 +50,3 @@
 - Lost deal closes lead chats (`close_zapp_on_deal_lost`). Why: triage.
 - CS processes parse `src/content/csProcesses.md`, overridable per account in `cs_process_content` (managers via `is_cs_process_editor`); progress `cs_process_progress`, tours `user_tour_views`. Why: one text source, editable.
 - plugin-legacy+6GB heap: old TVs.
-- Clínica Ryka usage levels (in use / 15+ days / 30+ days / never) come from `clinicUsageLevel` in `src/lib/ryka/clinicUsage.ts` over the latest provision's `last_login_at`; `list-clients` mirrors the thresholds for its `ryka_usage` filter and `usesClinicRyka` gates goal editing in ROY. Why: client list, goals panel and client card must classify usage identically.
