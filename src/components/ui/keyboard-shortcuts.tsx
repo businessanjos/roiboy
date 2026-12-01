@@ -16,6 +16,13 @@ interface Shortcut {
   alt?: boolean;
 }
 
+/** True when the key press belongs to a field the person is typing in, rich-text editors included. */
+export function isTypingTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target.isContentEditable || !!target.closest('[contenteditable]:not([contenteditable="false"]), [role="textbox"]');
+}
+
 export function useKeyboardShortcuts(searchOpen?: () => void) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -33,13 +40,7 @@ export function useKeyboardShortcuts(searchOpen?: () => void) {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       // Skip if user is typing in an input
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
-        return;
-      }
+      if (isTypingTarget(e.target)) return;
 
       // Check each shortcut
       for (const shortcut of shortcuts) {
