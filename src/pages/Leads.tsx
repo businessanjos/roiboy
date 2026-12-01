@@ -134,7 +134,7 @@ export default function Leads() {
     deleteLeadWithDeals,
     markAsConvertedToDeal,
     refetch: refetchLeads,
-  } = useLeads();
+  } = useLeads({ autoRefresh: true });
   const { deals, createDeal, stages, moveDeal, markAsWon, markAsLost, reopenDeal, fetchDeals } = useDeals();
   const clientRevenueMap = useLeadClientRevenue(leads, currentUser?.account_id);
   const { openZappConversation, loading: zappLoading, PinDialog, InstanceSelectorDialog } = useZappNavigation();

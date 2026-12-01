@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useToast } from "@/hooks/use-toast";
@@ -87,17 +87,21 @@ interface UpdateLeadData extends Partial<CreateLeadData> {
   converted_at?: string;
 }
 
-export function useLeads(options?: { enabled?: boolean }) {
+export function useLeads(options?: { enabled?: boolean; autoRefresh?: boolean }) {
   const enabled = options?.enabled ?? true;
+  const autoRefresh = options?.autoRefresh ?? false;
   const { currentUser } = useCurrentUser();
   const { toast } = useToast();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
+  const activeReads = useRef(0);
 
-  const fetchLeads = useCallback(async () => {
+  const fetchLeads = useCallback(async (silent = false) => {
     if (!currentUser?.account_id) return;
+    if (silent && activeReads.current > 0) return;
+    activeReads.current++;
     
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       // Fetch all leads with pagination to avoid 1000 row limit
       const allLeads: any[] = [];
@@ -137,16 +141,17 @@ export function useLeads(options?: { enabled?: boolean }) {
         instagrams: Array.isArray(lead.instagrams) ? lead.instagrams as string[] : null,
       }));
 
-      setLeads(formattedLeads);
+      setLeads(previous => JSON.stringify(previous) === JSON.stringify(formattedLeads) ? previous : formattedLeads);
     } catch (error: any) {
       console.error('Error fetching leads:', error);
-      toast({
+      if (!silent) toast({
         title: "Erro ao carregar leads",
         description: error.message,
         variant: "destructive",
       });
     } finally {
-      setLoading(false);
+      activeReads.current--;
+      if (!silent) setLoading(false);
     }
   }, [currentUser?.account_id, toast]);
 
@@ -155,6 +160,14 @@ export function useLeads(options?: { enabled?: boolean }) {
       fetchLeads();
     }
   }, [fetchLeads, enabled]);
+
+  useEffect(() => {
+    if (!enabled || !autoRefresh || !currentUser?.account_id) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void fetchLeads(true);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [enabled, autoRefresh, currentUser?.account_id, fetchLeads]);
 
   const createLead = async (data: CreateLeadData): Promise<Lead | null> => {
     if (!currentUser?.account_id) return null;
