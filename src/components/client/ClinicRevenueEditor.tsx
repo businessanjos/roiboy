@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, Pencil } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
@@ -44,9 +44,8 @@ export function ClinicRevenueEditor({ clientId, clientName, month, value, classN
 
   return <Popover open={open} onOpenChange={onOpenChange}>
     <PopoverTrigger asChild>
-      <button type="button" aria-label={`Editar faturamento de ${clientName}`} className={cn("group/rev inline-flex min-h-7 items-center gap-1 rounded-sm align-baseline font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
+      <button type="button" aria-label={`Editar faturamento de ${clientName}`} className={cn("inline-flex min-h-7 items-center rounded-sm align-baseline font-semibold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
         {shown !== null ? brl(shown).replace(/,00$/, "") : <span className="text-xs font-normal text-muted-foreground underline decoration-dashed underline-offset-4">Informar faturamento</span>}
-        <Pencil className={cn("h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover/rev:opacity-100", value?.adjusted && "text-primary opacity-100")} />
       </button>
     </PopoverTrigger>
     <PopoverContent align="start" className="w-72 space-y-3 p-3">
