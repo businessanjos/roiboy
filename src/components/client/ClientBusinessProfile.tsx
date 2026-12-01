@@ -26,7 +26,8 @@ import {
   MapPin,
   LineChart as LineChartIcon,
 } from "lucide-react";
-import { ClientClinicsManager } from "./ClientClinicsManager";
+import { ClientClinicGoalsCard } from "./ClientClinicGoalsCard";
+import { readClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
 import { RevenueHistoryDialog } from "./RevenueHistoryDialog";
 import { PracticeAreaSelect } from "@/components/PracticeAreaSelect";
 import { PracticeAreaMultiSelect } from "@/components/PracticeAreaMultiSelect";
@@ -220,7 +221,7 @@ export function ClientBusinessProfile({
   const { currentUser } = useCurrentUser();
   const [client, setClient] = useState<ClientRow | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
-  const [rykaStatus, setRykaStatus] = useState<"active" | "pending" | "error" | "none">("none");
+  const [rykaStatus, setRykaStatus] = useState<"active" | "inactive" | "pending" | "error" | "none">("none");
   const [loading, setLoading] = useState(true);
   const reversedHistory = useMemo(() => [...history].reverse(), [history]);
   const historyPg = usePagedList(reversedHistory, { isLoading: loading });
@@ -327,12 +328,13 @@ export function ClientBusinessProfile({
 
     const { data: ryka } = await supabase
       .from("client_ryka_provisions")
-      .select("status")
+      .select("status, ryka_response")
       .eq("client_id", clientId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
     if (!ryka) setRykaStatus("none");
+    else if (readClinicRykaAccess(ryka).status === "inactive") setRykaStatus("inactive");
     else if (ryka.status === "success" || ryka.status === "active") setRykaStatus("active");
     else if (ryka.status === "error" || ryka.status === "failed") setRykaStatus("error");
     else setRykaStatus("pending");
@@ -612,6 +614,7 @@ export function ClientBusinessProfile({
   if (variant === "card") {
     const rykaMeta = {
       active: { label: "Ativo", cls: "text-success", dot: "bg-success" },
+      inactive: { label: "Inativo", cls: "text-danger", dot: "bg-danger" },
       pending: { label: "Provisionando", cls: "text-warning", dot: "bg-warning" },
       error: { label: "Erro no provisionamento", cls: "text-danger", dot: "bg-danger" },
       none: { label: "Não utiliza", cls: "text-muted-foreground", dot: "bg-muted-foreground/50" },
@@ -850,7 +853,9 @@ export function ClientBusinessProfile({
               <p className="text-[11px] text-muted-foreground mt-0.5">
                 {rykaStatus === "none"
                   ? "Cliente ainda não provisionado no Clínica Ryka"
-                  : "Status do provisionamento mais recente"}
+                  : rykaStatus === "inactive"
+                    ? "Situação informada pelo Clínica Ryka"
+                    : "Status do provisionamento mais recente"}
               </p>
             </div>
 
@@ -908,7 +913,7 @@ export function ClientBusinessProfile({
         }}
       />
 
-      <ClientClinicsManager clientId={clientId} accountId={client.account_id} />
+      <ClientClinicGoalsCard clientId={clientId} />
       </>
     );
   }

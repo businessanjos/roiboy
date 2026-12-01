@@ -72,3 +72,23 @@ describe("faixas e ordem das metas", () => {
     expect(readClinicContactMonth("Contato comum")).toBeNull();
   });
 });
+
+import { buildClinicGoalYear, readClinicRykaAccess } from "./clinicGoalMetrics";
+
+describe("ficha da cliente: histórico de metas", () => {
+  it("mostra a situação que o Clínica Ryka informou, não a do provisionamento", () => {
+    expect(readClinicRykaAccess({ ryka_response: { ryka_status: "inactive", last_login_at: "2026-09-25T13:44:34.692Z" } })).toEqual({ status: "inactive", lastLoginAt: "2026-09-25T13:44:34.692Z" });
+    expect(readClinicRykaAccess({ ryka_response: { ryka_status: "active" } }).status).toBe("active");
+    expect(readClinicRykaAccess({ ryka_response: {} }).status).toBe("unknown");
+    expect(readClinicRykaAccess(null).status).toBe("none");
+  });
+  it("monta os 12 meses do ano e deixa vazio o mês sem envio", () => {
+    const year = buildClinicGoalYear([
+      { period_month: "2026-11-01", revenue_brl: 38810, raw_payload: { version: 1, goal_brl: 80000, units: [] } },
+      { period_month: "2025-11-01", revenue_brl: 999, raw_payload: { version: 1, goal_brl: 1, units: [] } },
+    ], 2026);
+    expect(year).toHaveLength(12);
+    expect(year[10]).toMatchObject({ month: "2026-11", hasData: true, revenue: 38810, goal: 80000 });
+    expect(year[11]).toMatchObject({ month: "2026-12", hasData: false, revenue: null, goal: null });
+  });
+});

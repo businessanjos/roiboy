@@ -87,3 +87,33 @@ export function compareClosestToGoal(a: GoalProgress, b: GoalProgress) {
   const group = (p: GoalProgress) => p.percent === null ? 2 : p.reached ? 1 : 0;
   return group(a) - group(b) || (b.percent ?? 0) - (a.percent ?? 0);
 }
+
+export type ClinicRykaAccess = "active" | "inactive" | "unknown" | "none";
+
+/** Situação da clínica no Clínica Ryka, lida da última sincronização; nunca deduzida do provisionamento. */
+export function readClinicRykaAccess(provision: { ryka_response?: unknown } | null | undefined): { status: ClinicRykaAccess; lastLoginAt: string | null } {
+  if (!provision) return { status: "none", lastLoginAt: null };
+  const raw = provision.ryka_response;
+  const response = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const status = response.ryka_status === "active" ? "active" : response.ryka_status === "inactive" ? "inactive" : "unknown";
+  return { status, lastLoginAt: typeof response.last_login_at === "string" && response.last_login_at ? response.last_login_at : null };
+}
+
+export interface ClinicGoalMonth {
+  month: string;
+  hasData: boolean;
+  revenue: number | null;
+  goal: number | null;
+  units: ClinicGoalUnit[];
+}
+
+/** Os 12 meses de um ano para a ficha da cliente; meses sem envio do Clínica Ryka ficam vazios, nunca zerados. */
+export function buildClinicGoalYear(rows: { period_month: string; revenue_brl: number | null; raw_payload: unknown }[], year: number): ClinicGoalMonth[] {
+  const byMonth = new Map(rows.map(row => [row.period_month.slice(0, 7), row]));
+  return Array.from({ length: 12 }, (_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, "0")}`;
+    const row = byMonth.get(month);
+    if (!row) return { month, hasData: false, revenue: null, goal: null, units: [] };
+    return { month, hasData: true, revenue: amount(row.revenue_brl), ...readClinicGoalDetails(row.raw_payload) };
+  });
+}

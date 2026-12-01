@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
-import { clinicContactMarker, clinicGoalsChanged, readClinicContactMonth, readClinicGoalDetails } from "@/lib/cs/clinicGoalMetrics";
+import { clinicContactMarker, clinicGoalsChanged, readClinicContactMonth, readClinicGoalDetails, readClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
 import { filterVisiblePeople } from "@/lib/peopleVisibility";
 import { isCsTeamRoleName } from "@/lib/cs/csTeam";
 import { showInCsConsultantFilter } from "@/lib/csInProgress";
@@ -186,4 +186,22 @@ export function useCsGoalNotificationSettings(enabled = true) {
     onSuccess: value => qc.setQueryData(key, value),
   });
   return { settings, people, save };
+}
+
+/** Histórico de faturamento e meta de uma cliente (todos os meses enviados pelo Clínica Ryka) e a situação dela lá. */
+export function useClientClinicGoalHistory(clientId: string | undefined) {
+  return useQuery({
+    queryKey: ["client-clinic-goal-history", clientId],
+    enabled: !!clientId,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const [stats, provision] = await Promise.all([
+        supabase.from("client_ryka_stats").select("period_month, revenue_brl, raw_payload, updated_at").eq("client_id", clientId).eq("source", "clinica_ryka").order("period_month"),
+        supabase.from("client_ryka_provisions").select("ryka_response").eq("client_id", clientId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      if (stats.error) throw stats.error;
+      if (provision.error) throw provision.error;
+      return { rows: stats.data ?? [], access: readClinicRykaAccess(provision.data) };
+    },
+  });
 }
