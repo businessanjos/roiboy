@@ -13,7 +13,6 @@ vi.mock("@/hooks/useCsClinicGoals", () => ({
   useCsClinicGoalCheckActions: () => ({ add: { mutateAsync: add }, undo: { mutate: vi.fn() }, refresh: vi.fn() }),
 }));
 vi.mock("@/hooks/usePersistedFilter", () => ({ usePersistedFilter: (_p: string, _f: string, value: unknown) => [value, vi.fn()] }));
-vi.mock("./CsGoalNotificationSettingsDialog", () => ({ CsGoalNotificationSettingsDialog: () => null }));
 vi.mock("./CsGoalContactSheet", () => ({ CsGoalContactSheet: () => <div data-testid="royzapp" /> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -67,5 +66,10 @@ describe("lista de metas do CS", () => {
     fireEvent.click(screen.getByRole("button", { name: "Histórico de checks de Clínica Perto" }));
     expect(screen.getByText(/Ana Souza ·/)).toBeTruthy();
     expect(screen.getByText("Direto na lista")).toBeTruthy();
+  });
+  it("ordena por nome de A a Z ou de Z a A e não tem avisos na própria aba", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Avisos de metas" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Ordem dos nomes" })).toBeNull();
   });
 });

@@ -5,6 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { clinicContactMarker, clinicGoalsChanged, readClinicContactMonth, readClinicGoalDetails } from "@/lib/cs/clinicGoalMetrics";
 import { filterVisiblePeople } from "@/lib/peopleVisibility";
+import { isCsTeamRoleName } from "@/lib/cs/csTeam";
+import { showInCsConsultantFilter } from "@/lib/csInProgress";
 
 export interface ClinicGoalCheck {
   id: string;
@@ -160,13 +162,18 @@ export function useCsGoalNotificationSettings(enabled = true) {
     },
   });
   const people = useQuery({
-    queryKey: ["cs-goal-notification-people", accountId],
+    queryKey: ["cs-goal-notification-people-cs", accountId],
     enabled: enabled && !!accountId,
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from("users").select("id, name, email, is_active").eq("account_id", accountId).order("name");
+      const { data, error } = await supabase.from("users").select("id, name, email, is_active, team_role:team_roles(name), user_team_roles(team_roles(name))").eq("account_id", accountId).order("name");
       if (error) throw error;
-      return filterVisiblePeople(data).filter(u => u.is_active !== false && u.name).map(u => ({ id: u.id, name: u.name as string }));
+      // Só o time de CS/CX pode ser escolhido como gestor dos avisos de meta.
+      return (filterVisiblePeople(data) as any[]).filter(u => u.is_active !== false && u.name).map(u => ({
+        id: u.id as string,
+        name: u.name as string,
+        isCs: showInCsConsultantFilter(u.name) && [u.team_role?.name, ...(u.user_team_roles ?? []).map((r: any) => r.team_roles?.name)].some(isCsTeamRoleName),
+      }));
     },
   });
   const save = useMutation({
