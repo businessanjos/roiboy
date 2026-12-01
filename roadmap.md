@@ -450,3 +450,4 @@
 - [x] Clique no valor (ficha e Metas & faturamento) para informar ou corrigir o faturamento do mês; vale o da consultora, e o do Clínica Ryka só quando for maior. Ficha, linha do tempo e aba de metas mostram o mesmo número.
 - [x] Cada alteração entra na linha do tempo da cliente (quem, quando, de quanto para quanto). Simulação desfeita confirmou o registro; telas conferidas sem salvar nada em cliente real.
 - [ ] Salvar um valor real e ver a linha na linha do tempo: não executado para não alterar faturamento de cliente real. Avisos de "meta batida" seguem só o valor do Clínica Ryka.
+- [x] Quadro de metas da ficha redesenhado: mês em destaque, resumo do ano (total, metas batidas, média, melhor mês) e os 12 meses com meta e faturamento lado a lado; conferido em 1600 e 390 px.

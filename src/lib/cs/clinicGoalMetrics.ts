@@ -136,3 +136,19 @@ export function buildClinicGoalYear(rows: { period_month: string; revenue_brl: n
     return { month, hasData: true, ...revenue, ...readClinicGoalDetails(row.raw_payload) };
   });
 }
+
+/** Resumo do ano da ficha: só entram meses com faturamento registrado; meta batida conta sobre os meses que têm meta. */
+export function summarizeClinicGoalYear(months: ClinicGoalMonth[]) {
+  const filled = months.filter(item => item.revenue !== null);
+  const total = filled.reduce((sum, item) => sum + (item.revenue as number), 0);
+  const withGoal = months.filter(item => clinicGoalProgress(item.revenue, item.goal).percent !== null);
+  const best = filled.reduce<ClinicGoalMonth | null>((top, item) => !top || (item.revenue as number) > (top.revenue as number) ? item : top, null);
+  return {
+    months: filled.length,
+    total,
+    average: filled.length ? total / filled.length : null,
+    withGoal: withGoal.length,
+    reached: withGoal.filter(item => clinicGoalProgress(item.revenue, item.goal).reached).length,
+    best: best && (best.revenue as number) > 0 ? { month: best.month, revenue: best.revenue as number } : null,
+  };
+}

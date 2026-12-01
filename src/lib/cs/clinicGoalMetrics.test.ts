@@ -73,7 +73,7 @@ describe("faixas e ordem das metas", () => {
   });
 });
 
-import { buildClinicGoalYear, readClinicRykaAccess, resolveClinicRevenue } from "./clinicGoalMetrics";
+import { buildClinicGoalYear, readClinicRykaAccess, resolveClinicRevenue, summarizeClinicGoalYear } from "./clinicGoalMetrics";
 
 describe("ficha da cliente: histórico de metas", () => {
   it("mostra a situação que o Clínica Ryka informou, não a do provisionamento", () => {
@@ -102,5 +102,13 @@ describe("ficha da cliente: histórico de metas", () => {
     const year = buildClinicGoalYear([{ period_month: "2026-11-01", revenue_brl: 38810, raw_payload: { version: 1, goal_brl: 80000, units: [] } }], 2026, [{ month: "2026-11", revenue: 50000 }, { month: "2026-03", revenue: "1200" }]);
     expect(year[10]).toMatchObject({ revenue: 50000, goal: 80000, adjusted: true, rykaRevenue: 38810 });
     expect(year[2]).toMatchObject({ hasData: true, revenue: 1200, goal: null });
+  });
+  it("resume o ano só com os meses registrados", () => {
+    const year = buildClinicGoalYear([
+      { period_month: "2026-11-01", revenue_brl: 92000, raw_payload: { version: 1, goal_brl: 83000, units: [] } },
+      { period_month: "2026-12-01", revenue_brl: 3599, raw_payload: { version: 1, goal_brl: 91091, units: [] } },
+    ], 2026, [{ month: "2026-10", revenue: 40000 }]);
+    expect(summarizeClinicGoalYear(year)).toEqual({ months: 3, total: 135599, average: 135599 / 3, withGoal: 2, reached: 1, best: { month: "2026-11", revenue: 92000 } });
+    expect(summarizeClinicGoalYear(buildClinicGoalYear([], 2026))).toMatchObject({ months: 0, average: null, best: null });
   });
 });
