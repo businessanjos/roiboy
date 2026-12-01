@@ -122,18 +122,29 @@ export interface ClinicGoalMonth extends ClinicRevenue {
   hasData: boolean;
   goal: number | null;
   units: ClinicGoalUnit[];
+  manualGoal?: number | null;
+  rykaGoal?: number | null;
+}
+
+/** A meta ajustada no ROY vale até a equipe voltar a usar a meta da integração. */
+export function resolveClinicGoal(manual: unknown, ryka: unknown) {
+  const manualGoal = numeric(manual);
+  const rykaGoal = numeric(ryka);
+  return { goal: manualGoal ?? rykaGoal, manualGoal, rykaGoal };
 }
 
 /** Os 12 meses de um ano para a ficha da cliente; meses sem envio nem valor informado ficam vazios, nunca zerados. */
-export function buildClinicGoalYear(rows: { period_month: string; revenue_brl: number | null; raw_payload: unknown }[], year: number, manual: { month: string; revenue: unknown }[] = []): ClinicGoalMonth[] {
+export function buildClinicGoalYear(rows: { period_month: string; revenue_brl: number | null; raw_payload: unknown }[], year: number, manual: { month: string; revenue: unknown }[] = [], goals: { month: string; goal_amount: unknown }[] = []): ClinicGoalMonth[] {
   const byMonth = new Map(rows.map(row => [row.period_month.slice(0, 7), row]));
   const manualByMonth = new Map(manual.map(row => [String(row.month).slice(0, 7), row.revenue]));
+  const goalsByMonth = new Map(goals.map(row => [row.month, row.goal_amount]));
   return Array.from({ length: 12 }, (_, index) => {
     const month = `${year}-${String(index + 1).padStart(2, "0")}`;
     const row = byMonth.get(month);
     const revenue = resolveClinicRevenue(manualByMonth.get(month), row?.revenue_brl);
-    if (!row) return { month, hasData: revenue.revenue !== null, ...revenue, goal: null, units: [] };
-    return { month, hasData: true, ...revenue, ...readClinicGoalDetails(row.raw_payload) };
+    const details = readClinicGoalDetails(row?.raw_payload);
+    const goal = resolveClinicGoal(goalsByMonth.get(month), details.goal);
+    return { month, hasData: !!row || revenue.revenue !== null || goal.goal !== null, ...revenue, ...details, ...goal };
   });
 }
 

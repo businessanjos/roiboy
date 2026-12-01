@@ -3534,6 +3534,63 @@ export type Database = {
           },
         ]
       }
+      client_monthly_goal_overrides: {
+        Row: {
+          account_id: string
+          client_id: string
+          goal_amount: number
+          month: string
+          updated_at: string
+          updated_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          client_id: string
+          goal_amount: number
+          month: string
+          updated_at?: string
+          updated_by: string
+        }
+        Update: {
+          account_id?: string
+          client_id?: string
+          goal_amount?: number
+          month?: string
+          updated_at?: string
+          updated_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_monthly_goal_overrides_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_monthly_goal_overrides_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "client_latest_metrics"
+            referencedColumns: ["client_id"]
+          },
+          {
+            foreignKeyName: "client_monthly_goal_overrides_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_monthly_goal_overrides_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "event_active_clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       client_payers: {
         Row: {
           account_id: string

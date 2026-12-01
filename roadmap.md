@@ -451,3 +451,9 @@
 - [x] Cada alteração entra na linha do tempo da cliente (quem, quando, de quanto para quanto). Simulação desfeita confirmou o registro; telas conferidas sem salvar nada em cliente real.
 - [ ] Salvar um valor real e ver a linha na linha do tempo: não executado para não alterar faturamento de cliente real. Avisos de "meta batida" seguem só o valor do Clínica Ryka.
 - [x] Quadro de metas da ficha redesenhado: mês em destaque, resumo do ano (total, metas batidas, média, melhor mês) e os 12 meses com meta e faturamento lado a lado; conferido em 1600 e 390 px.
+
+## Check e edição de meta mensal
+- [x] Check discreto com segundo clique para desfazer usando a ação existente.
+- [x] Edição da meta mensal por clique no valor, compartilhada pela ficha e pela lista; envio do Clínica Ryka intacto. Ajuste local com opção de restaurar a meta da integração.
+- [x] 27 testes passaram; editor conferido com sessão real e sem salvar valores reais, 810 e 390 px sem rolagem lateral; compilação OK. Check desfeito validado em teste, não em cliente real.
+- [ ] Envio da meta editada ao Clínica Ryka: aguarda escolha do Lucas entre só ROY ou ambos; por enquanto vale só no ROY.

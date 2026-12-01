@@ -8,6 +8,7 @@ import { useClientClinicGoalHistory } from "@/hooks/useCsClinicGoals";
 import { buildClinicGoalYear, clinicGoalMissingPercent, clinicGoalProgress, summarizeClinicGoalYear, type ClinicGoalMonth, type ClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
 import { cn } from "@/lib/utils";
 import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
+import { ClinicGoalEditor } from "./ClinicGoalEditor";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const compact = (value: number) => new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }).format(value);
@@ -53,8 +54,8 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
   const [month, setMonth] = useState(thisMonth);
   const year = Number(month.slice(0, 4));
   const rows = query.data?.rows ?? [];
-  const firstYear = Math.min(currentYear, ...rows.map(row => Number(row.period_month.slice(0, 4))), ...(query.data?.manual ?? []).map(row => Number(String(row.month).slice(0, 4))).filter(Boolean));
-  const months = buildClinicGoalYear(rows, year, query.data?.manual);
+  const firstYear = Math.min(currentYear, ...rows.map(row => Number(row.period_month.slice(0, 4))), ...(query.data?.manual ?? []).map(row => Number(String(row.month).slice(0, 4))).filter(Boolean), ...(query.data?.goals ?? []).map(row => Number(row.month.slice(0, 4))));
+  const months = buildClinicGoalYear(rows, year, query.data?.manual, query.data?.goals);
   const selected = months[Number(month.slice(5)) - 1];
   const access = ACCESS[query.data?.access.status ?? "none"];
   const lastLogin = query.data?.access.lastLoginAt;
@@ -93,7 +94,7 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
             <div className="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
               <p className="min-w-0 text-sm tabular-nums text-muted-foreground">
                 {editor(selected.revenue !== null ? "text-3xl tracking-tight" : "text-sm")}
-                {hasGoal ? <span className="ml-1.5">{selected.revenue !== null ? "de" : "· Meta"} {brl(selected.goal as number)}</span> : <span className="ml-1.5">· Sem meta cadastrada</span>}
+                <span className="ml-1.5">{hasGoal ? selected.revenue !== null ? "de " : "· Meta " : "· "}<ClinicGoalEditor clientId={clientId} clientName={clientName} month={month} value={selected} className="text-sm font-normal" /></span>
               </p>
               {progress.percent !== null && <p className={cn("text-3xl font-semibold tabular-nums tracking-tight", tone === "reached" ? "text-success" : "text-foreground")}>{percent(progress.percent)}</p>}
             </div>

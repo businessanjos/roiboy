@@ -73,9 +73,16 @@ describe("faixas e ordem das metas", () => {
   });
 });
 
-import { buildClinicGoalYear, readClinicRykaAccess, resolveClinicRevenue, summarizeClinicGoalYear } from "./clinicGoalMetrics";
+import { buildClinicGoalYear, readClinicRykaAccess, resolveClinicRevenue, resolveClinicGoal, summarizeClinicGoalYear } from "./clinicGoalMetrics";
 
 describe("ficha da cliente: histórico de metas", () => {
+  it("mantém a meta editada no ROY mesmo com novo valor da integração, e restaura a origem ao remover o ajuste", () => {
+    expect(resolveClinicGoal(102000, 120000).goal).toBe(102000);
+    expect(resolveClinicGoal(null, 120000).goal).toBe(120000);
+    const months = buildClinicGoalYear([], 2026, [], [{ month: "2026-11", goal_amount: 102000 }]);
+    expect(months[10]).toMatchObject({ goal: 102000, manualGoal: 102000, hasData: true });
+    expect(months[11].goal).toBeNull();
+  });
   it("mostra a situação que o Clínica Ryka informou, não a do provisionamento", () => {
     expect(readClinicRykaAccess({ ryka_response: { ryka_status: "inactive", last_login_at: "2026-09-25T13:44:34.692Z" } })).toEqual({ status: "inactive", lastLoginAt: "2026-09-25T13:44:34.692Z" });
     expect(readClinicRykaAccess({ ryka_response: { ryka_status: "active" } }).status).toBe("active");

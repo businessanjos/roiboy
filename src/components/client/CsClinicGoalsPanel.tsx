@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { usePersistedFilter } from "@/hooks/usePersistedFilter";
 import { usePagedList } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
@@ -19,6 +20,7 @@ import { CLINIC_GOAL_BANDS, clinicGoalMissingPercent, clinicGoalProgress, compar
 import { cn } from "@/lib/utils";
 import { CsGoalContactSheet, type CsGoalContact } from "./CsGoalContactSheet";
 import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
+import { ClinicGoalEditor } from "./ClinicGoalEditor";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const monthLabel = (month: string) => format(new Date(`${month}-01T12:00:00`), "MMMM/yyyy", { locale: ptBR });
@@ -33,7 +35,7 @@ const SORTS = [
 
 type Tone = "reached" | "near" | "open";
 
-function GoalLine({ revenue, goal, tone, editor }: { revenue: number | null; goal: number | null; tone?: Tone; editor?: ReactNode }) {
+function GoalLine({ revenue, goal, tone, editor, goalEditor }: { revenue: number | null; goal: number | null; tone?: Tone; editor?: ReactNode; goalEditor?: ReactNode }) {
   const progress = clinicGoalProgress(revenue, goal);
   const resolved: Tone = tone ?? (progress.reached ? "reached" : (clinicGoalMissingPercent(progress) ?? 100) <= 10 ? "near" : "open");
   const hasGoal = goal !== null && goal > 0;
@@ -42,7 +44,7 @@ function GoalLine({ revenue, goal, tone, editor }: { revenue: number | null; goa
       <div className="flex items-baseline justify-between gap-3 text-xs tabular-nums">
         <p className="min-w-0 truncate text-muted-foreground">
           {editor ?? (revenue !== null && <span className="text-sm font-semibold text-foreground">{brl(revenue)}</span>)}
-          {hasGoal ? `${revenue !== null ? " de " : editor ? " · Meta " : "Meta "}${brl(goal)}` : revenue !== null || editor ? " · Sem meta" : "Sem meta"}
+          {goalEditor ? <> {hasGoal ? "de " : "· "}{goalEditor}</> : hasGoal ? `${revenue !== null ? " de " : editor ? " · Meta " : "Meta "}${brl(goal)}` : revenue !== null || editor ? " · Sem meta" : "Sem meta"}
         </p>
         {progress.percent !== null && <span className={cn("shrink-0 text-muted-foreground", progress.reached && "font-medium text-success")}>{progress.reached ? progress.exceeded ? `Superou em ${brl(progress.exceeded)}` : "Meta batida" : `Faltam ${brl(progress.remaining ?? 0)}`}</span>}
       </div>
@@ -139,13 +141,18 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
     setContact({ id: row.client_id, name: row.full_name, phone, month, contacted: !!row.check, conversationId: query.data?.conversations.get(row.client_id) });
   };
   const giveCheck = async (row: typeof rows[number]) => {
-    if (row.check || busy.has(row.client_id)) return;
+    if (busy.has(row.client_id)) return;
     setBusy(prev => new Set(prev).add(row.client_id));
     try {
+      if (row.check) {
+        await actions.undo.mutateAsync(row.check);
+        toast.success(`Check desfeito · ${row.full_name}`);
+        return;
+      }
       const check = await actions.add.mutateAsync({ clientId: row.client_id, month });
       toast.success(`Check registrado · ${row.full_name}`, { action: { label: "Desfazer", onClick: () => actions.undo.mutate(check, { onError: () => toast.error("Não foi possível desfazer o check.") }) } });
     } catch {
-      toast.error("Não foi possível registrar o check. Tente novamente.");
+      toast.error(row.check ? "Não foi possível desfazer o check. Tente novamente." : "Não foi possível registrar o check. Tente novamente.");
     } finally {
       setBusy(prev => { const next = new Set(prev); next.delete(row.client_id); return next; });
     }
@@ -205,12 +212,12 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
                   {last && <span className="hidden shrink-0 xl:inline">· check {last.userName.split(" ")[0]} {format(new Date(last.at), "dd/MM HH:mm")}</span>}
                 </p>
               </div>
-              <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} editor={<ClinicRevenueEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-sm" />} /></div>
+              <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} editor={<ClinicRevenueEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-sm" />} goalEditor={<ClinicGoalEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-xs font-normal" />} /></div>
               <div className="col-start-3 row-start-1 flex items-center justify-end gap-0.5 md:col-start-4">
                 {units.length > 1 && <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Ver filiais de ${row.full_name}`} aria-expanded={openUnits.has(row.client_id)} onClick={() => toggleUnits(row.client_id)}>{openUnits.has(row.client_id) ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</Button>}
                 {row.checks.length > 0 && <CheckHistory name={row.full_name} checks={row.checks} />}
                 <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Abrir conversa com ${row.full_name}`} disabled={!query.data?.phones.get(row.client_id)} onClick={() => openContact(row)}><MessageCircle className="h-4 w-4" /></Button>
-                <Button variant="outline" size="icon" aria-label={last ? `Check dado em ${row.full_name}` : `Dar check em ${row.full_name}`} aria-pressed={!!last} disabled={busy.has(row.client_id)} onClick={() => giveCheck(row)} className={cn("ml-1 h-9 w-9", last && "border-success bg-success text-success-foreground hover:bg-success hover:text-success-foreground")}>{busy.has(row.client_id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}</Button>
+                <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label={last ? `Desfazer check de ${row.full_name}` : `Dar check em ${row.full_name}`} aria-pressed={!!last} disabled={busy.has(row.client_id)} onClick={() => giveCheck(row)} className={cn("ml-1 h-9 w-9 rounded-full transition-colors", last ? "border-success/30 bg-success/10 text-success hover:border-success/50 hover:bg-success/20 hover:text-success" : "border-dashed text-muted-foreground hover:border-success/40 hover:bg-success/5 hover:text-success")}>{busy.has(row.client_id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={last ? 2.5 : 1.75} />}</Button></TooltipTrigger><TooltipContent>{last ? "Verificado · clique para desfazer" : "Marcar como verificado"}</TooltipContent></Tooltip>
               </div>
             </div>
             {openUnits.has(row.client_id) && units.length > 1 && <ul className="space-y-2 border-t bg-background/60 px-3 py-2.5">{units.map(unit => <li key={unit.id} className={cn("grid items-center gap-x-4 gap-y-1", cols)}><span className="hidden md:block" /><span className="truncate text-xs">{unit.name}</span><GoalLine revenue={unit.revenue} goal={unit.goal} /></li>)}</ul>}
