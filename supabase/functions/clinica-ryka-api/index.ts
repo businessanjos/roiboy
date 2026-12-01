@@ -344,20 +344,53 @@ Deno.serve(async (req) => {
     // ─── POST: report_client_stats — Ryka envia faturamento e nº de pacientes do mês ───
     if (action === "report_client_stats" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
-      const { client_id, period_month, revenue_brl, patients_count, raw } = body;
+      const { period_month, revenue_brl, patients_count, raw } = body;
+      const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      const sentClientId = isUuid(body.client_id) ? body.client_id : null;
+      const sentClinicId = isUuid(body.clinic_id) ? body.clinic_id : null;
 
-      if (!client_id || !period_month) {
-        return error("client_id e period_month (YYYY-MM-01) são obrigatórios");
+      if ((!sentClientId && !sentClinicId) || !period_month) {
+        return error("client_id ou clinic_id, e period_month (YYYY-MM-01), são obrigatórios");
       }
 
-      // Resolve account_id do cliente
-      const { data: client, error: cErr } = await supabase
-        .from("clients")
-        .select("id, account_id")
-        .eq("id", client_id)
-        .maybeSingle();
+      let client: { id: string; account_id: string } | null = null;
+      if (sentClientId) {
+        const { data } = await supabase.from("clients").select("id, account_id").eq("id", sentClientId).maybeSingle();
+        client = data;
+      }
 
-      if (cErr || !client) return error("Cliente não encontrado", 404);
+      // Sem client_id do ROY: resolve pela clínica que o próprio ROY já vinculou (e-mail, telefone ou documento).
+      if (!client && sentClinicId) {
+        const { data: links, error: lErr } = await supabase
+          .from("client_ryka_provisions")
+          .select("client_id")
+          .eq("status", "success")
+          .eq("ryka_response->>clinic_id", sentClinicId);
+        if (lErr) {
+          console.error("[clinica-ryka-api] clinic link lookup error:", lErr);
+          return error("Erro ao localizar a clínica", 500);
+        }
+        const candidateIds = [...new Set((links || []).map((l: { client_id: string }) => l.client_id))];
+        if (candidateIds.length === 0) return error("Clínica ainda não vinculada a um cliente no ROY", 404);
+
+        let chosen = candidateIds;
+        if (candidateIds.length > 1) {
+          const { data: active } = await supabase
+            .from("client_contracts")
+            .select("client_id")
+            .in("client_id", candidateIds)
+            .eq("status", "active");
+          chosen = [...new Set((active || []).map((c: { client_id: string }) => c.client_id))];
+          if (chosen.length !== 1) {
+            return json({ error: "Clínica vinculada a mais de um cliente no ROY; envie o client_id", client_ids: candidateIds }, 409);
+          }
+        }
+        const { data } = await supabase.from("clients").select("id, account_id").eq("id", chosen[0]).maybeSingle();
+        client = data;
+      }
+
+      if (!client) return error("Cliente não encontrado", 404);
+      const client_id = client.id;
 
       // Normaliza para dia 01 do mês
       const monthDate = String(period_month).slice(0, 7) + "-01";
