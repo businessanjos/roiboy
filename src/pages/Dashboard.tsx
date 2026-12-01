@@ -80,6 +80,8 @@ import { LastEventAttendanceCard } from "@/components/dashboard/LastEventAttenda
 import { WonToOnboardingCard } from "@/components/dashboard/WonToOnboardingCard";
 import { StatusMetricCard } from "@/components/dashboard/StatusMetricCard";
 import { ClientsRevenueTotalCard } from "@/components/dashboard/ClientsRevenueTotalCard";
+import { useClientClinicUsage } from "@/hooks/useClientClinicUsage";
+import { CLINIC_USAGE_FILTERS, matchesClinicUsageFilter, type ClinicUsageFilter } from "@/lib/ryka/clinicUsage";
 import { EditableGoal } from "@/components/dashboard/EditableGoal";
 import { DashboardMapTab } from "@/components/dashboard/DashboardMapTab";
 import { canViewZappAnalytics } from "@/lib/royZappAnalyticsAccess";
@@ -193,14 +195,20 @@ export default function Dashboard() {
   // Áreas de atuação informadas na ficha de cada cliente — gráfico abaixo de "por formação".
   const { nicheById } = useClientPracticeAreas();
 
+  // Uso do Clínica Ryka — filtro opcional que segue o mesmo caminho da formação.
+  const [gestaoUsageFilter, setGestaoUsageFilter] = useState<ClinicUsageFilter>("all");
+  const { usageById } = useClientClinicUsage();
+
   const educationClientIds = useMemo(() => {
-    if (gestaoEducationFilter === EDUCATION_ALL) return null;
+    if (gestaoEducationFilter === EDUCATION_ALL && gestaoUsageFilter === "all") return null;
     const ids: string[] = [];
     educationById.forEach((education, clientId) => {
-      if (educationMatches(education, gestaoEducationFilter)) ids.push(clientId);
+      if (gestaoEducationFilter !== EDUCATION_ALL && !educationMatches(education, gestaoEducationFilter)) return;
+      if (!matchesClinicUsageFilter(usageById.get(clientId), gestaoUsageFilter)) return;
+      ids.push(clientId);
     });
     return ids;
-  }, [educationById, gestaoEducationFilter]);
+  }, [educationById, gestaoEducationFilter, usageById, gestaoUsageFilter]);
 
   const educationSet = useMemo(
     () => (educationClientIds ? new Set(educationClientIds) : null),
@@ -840,6 +848,7 @@ export default function Dashboard() {
       gestaoPeriodRange.periodStart.toISOString(),
       gestaoPeriodRange.periodEnd.toISOString(),
       gestaoEducationFilter,
+      gestaoUsageFilter,
     ],
     enabled: !!currentUser?.account_id,
     staleTime: 1000 * 60 * 5,
@@ -1112,6 +1121,18 @@ export default function Dashboard() {
                 ))}
               </SelectContent>
             </Select>
+            <Select value={gestaoUsageFilter} onValueChange={(v) => setGestaoUsageFilter(v as ClinicUsageFilter)}>
+              <SelectTrigger className="w-[150px] sm:w-[210px] h-8 sm:h-9 text-xs sm:text-sm flex-shrink-0" aria-label="Uso do Clínica Ryka">
+                <SelectValue placeholder="Uso do Clínica Ryka" />
+              </SelectTrigger>
+              <SelectContent>
+                {CLINIC_USAGE_FILTERS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.value === "all" ? "Uso do Clínica Ryka: todas" : option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select 
               value={gestaoPeriodFilter} 
               onValueChange={(value) => {
@@ -1197,7 +1218,7 @@ export default function Dashboard() {
                 </PopoverContent>
               </Popover>
             )}
-            {(gestaoProductFilter !== "all" || gestaoPeriodFilter !== "year" || gestaoCustomDateRange || gestaoEducationFilter !== EDUCATION_ALL) && (
+            {(gestaoProductFilter !== "all" || gestaoPeriodFilter !== "year" || gestaoCustomDateRange || gestaoEducationFilter !== EDUCATION_ALL || gestaoUsageFilter !== "all") && (
               <Button 
                 variant="ghost" 
                 size="sm"
@@ -1206,6 +1227,7 @@ export default function Dashboard() {
                   setGestaoPeriodFilter("year");
                   setGestaoCustomDateRange(undefined);
                   setGestaoEducationFilter(EDUCATION_ALL);
+                  setGestaoUsageFilter("all");
                 }}
                 className="h-9 text-muted-foreground hover:text-foreground"
               >
