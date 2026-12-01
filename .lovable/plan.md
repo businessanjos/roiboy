@@ -39,13 +39,35 @@
 8. **Textos**
    - Sai "Aguardando dados do Clínica Ryka", "Faturamento indisponível" e "Sem dados importados". No lugar fica um traço discreto ou "Sem meta", sem cara de erro.
 
-## Aviso quando a cliente bate a meta
+## Avisos de meta
 
-- Quando o faturamento do mês atual de uma cliente alcançar a meta, a consultora responsável por ela recebe uma notificação no sino (e no celular, pelo mesmo caminho das demais): "Fulana bateu a meta de dezembro — R$ X de R$ Y", com link para a tela de Metas & faturamento.
-- Um aviso por cliente por mês, mesmo que o valor continue subindo.
-- Só vale para o mês atual e para clientes com contrato ativo, para não disparar avisos de meses antigos quando chegar histórico.
-- Clientes sem meta informada ou sem consultora responsável não geram aviso.
-- As metas que já estão batidas neste mês antes da mudança não disparam aviso retroativo.
+Dois avisos, sempre sobre o mês atual e só para clientes com contrato ativo:
+
+- **Meta batida**: "Fulana bateu a meta de dezembro — R$ X de R$ Y".
+- **Perto da meta**: "Fulana está a 10% da meta de dezembro — faltam R$ Z", para agir antes do fim do mês.
+
+Quem recebe:
+
+- A consultora responsável pela cliente.
+- O gestor de CS (as pessoas escolhidas na configuração abaixo). Se a consultora também for gestora, recebe um aviso só.
+
+Regras:
+
+- Chegam no sino e no celular, com link para a tela de Metas & faturamento.
+- Um aviso de cada tipo por cliente por mês, mesmo que o valor continue subindo. Se a cliente passar direto de longe para meta batida, chega só o de meta batida.
+- Clientes sem meta informada não geram aviso.
+- Histórico de meses antigos que chegar depois não dispara nada, e o que já está batido ou perto hoje, antes da mudança, não gera aviso retroativo.
+
+## Configuração dos avisos do CS
+
+Um botão discreto de engrenagem no topo de Metas & faturamento abre uma janela "Avisos de metas" (o mesmo bloco aparece nas preferências de notificações, dentro da engrenagem do sino, para quem é do CS):
+
+- Ligar/desligar "Meta batida" para consultoras e para gestores, separadamente.
+- Ligar/desligar "Perto da meta" para consultoras e para gestores, separadamente.
+- Quanto falta para avisar "perto da meta": 5%, 10% (padrão), 20% ou 50%.
+- Quem recebe como gestor de CS: lista de pessoas da equipe para marcar (começa vazia; enquanto ninguém for escolhido, só as consultoras recebem).
+
+Todos do CS enxergam a configuração; só gestores e administradores conseguem alterar.
 
 ## Detalhes técnicos
 
@@ -53,12 +75,10 @@
 - `src/hooks/useCsClinicGoals.ts`: incluir `logo_url` na leitura de clientes; trazer todos os checks de meta (marcador de qualquer mês) com `user_id`, `happened_at`, `channel`, e os nomes via `users`; expor histórico por cliente. Mês deixa de usar `usePersistedFilter`.
 - `src/components/client/CsClinicGoalsPanel.tsx`: reescrito como lista densa; subcomponentes para linha, pílulas de faixa e popover de histórico; modo expandido como camada fixa sobre a tela (portal), mantendo paginação e o `CsGoalContactSheet` existente.
 - Check direto: `useCreateCheckin` com o mesmo marcador do mês e `channel` diferente de `whatsapp` para distinguir a origem no histórico. "Desfazer" apaga o próprio registro recém-criado; primeiro passo da implementação é confirmar que a regra de acesso de `client_checkins` permite ao autor apagar — se não permitir, o desfazer fica de fora e aviso.
-- Notificação: migração com função + gatilho `AFTER INSERT OR UPDATE` em `client_ryka_stats` (fonte `clinica_ryka`, `period_month` = mês atual em America/Sao_Paulo, `raw_payload.version = 1`, `goal_brl > 0`, `revenue_brl >= goal_brl`, e antes não atingia). Insere em `notifications` para `clients.responsible_user_id` com `type = 'cs_goal_reached'`, `source_type = 'clinic_goal_reached'`, `source_id = client_id`, `sector_id = 'operacoes'`; deduplicação por `source_type + source_id + mês` no link. Sem alteração de tabelas nem de permissões; o push sai pelo gatilho já existente em `notifications`.
+- Configuração: nova tabela `cs_goal_notification_settings` (uma linha por conta: quatro liga/desliga, `near_percent` padrão 10, `manager_user_ids`), com grants e RLS — leitura para a conta, escrita só para quem passa em `is_cs_process_editor` (admin, head, gestor, leader). Tabela separada porque `account_settings` hoje pode ser alterada por qualquer pessoa da conta. Sem linha = padrões (consultoras ligadas, gestores sem destinatário).
+- Notificação: função + gatilho `AFTER INSERT OR UPDATE` em `client_ryka_stats` (fonte `clinica_ryka`, `period_month` = mês atual em America/Sao_Paulo, `raw_payload.version = 1`, `goal_brl > 0`, cliente com contrato ativo). Cruza o limiar quando o valor novo atinge a meta (ou a faixa "perto") e o anterior não atingia. Insere em `notifications` para `clients.responsible_user_id` e para `manager_user_ids`, sem repetir a mesma pessoa, com `type` `cs_goal_reached` / `cs_goal_near`, `source_type` correspondente, `source_id = client_id`, `sector_id = 'operacoes'`; deduplicação por pessoa + tipo + cliente + mês. O push sai pelo gatilho já existente em `notifications`. A "TV Escritório" fica fora da lista de gestores.
+- Tela de configuração: `CsGoalNotificationSettingsDialog` reutilizado no painel e em `PushNotificationPreferences`; lista de pessoas pela mesma fonte de equipe já usada no CS.
+- Teste da regra dos avisos: limiares (bateu, perto, não repete, mês antigo ignorado) exercitados em transação revertida, sem alterar dados reais.
 - Sem mudanças no recebimento de dados do Clínica Ryka nem nos Checkpoints quinzenais.
 - Verificação: testes das regras de faixa/ordem, tela conferida no navegador em desktop e celular (lista, expandir, check, desfazer, histórico), e o gatilho testado sem alterar dados reais de clientes.
 - Não publicar sem autorização.
-
-## Ideias opcionais
-
-- Avisar também o gestor de CS quando uma meta for batida.
-- Aviso de "faltam 10% para a meta" para a consultora agir antes do fim do mês.
