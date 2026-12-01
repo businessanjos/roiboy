@@ -1,4 +1,5 @@
 import { filterVisiblePeople, visiblePeopleQuery } from "@/lib/peopleVisibility";
+import { formatRevenueMonth } from "@/lib/cs/clientRevenue";
 import { useEffect, useState, useRef } from "react";
 import { usePersistedFilter } from "@/hooks/usePersistedFilter";
 import { useCompany } from "@/contexts/CompanyContext";
@@ -3419,7 +3420,7 @@ export default function Clients() {
                                     </span>
                                     {client.current_revenue_month && (
                                       <span className="text-[10px] text-muted-foreground">
-                                        {format(new Date(client.current_revenue_month + "-01"), "MMM/yy", { locale: ptBR })}
+                                        {formatRevenueMonth(client.current_revenue_month)}
                                       </span>
                                     )}
                                   </div>
@@ -3468,7 +3469,7 @@ export default function Clients() {
                                       {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(Number(client.revenue_record.revenue))}
                                     </span>
                                     <span className="text-[10px] text-muted-foreground">
-                                      {format(new Date(client.revenue_record.month + "-01"), "MMM/yy", { locale: ptBR })}
+                                      {formatRevenueMonth(client.revenue_record.month)}
                                     </span>
                                   </div>
                                 </TooltipTrigger>

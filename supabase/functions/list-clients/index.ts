@@ -4,6 +4,7 @@ import {
   unauthorizedResponse,
   logApiKeyUsage,
 } from "../_shared/api-key-auth.ts";
+import { pickCurrentRevenue, saoPauloMonth } from "./currentRevenue.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -149,10 +150,11 @@ Deno.serve(async (req) => {
       alphabetical: { col: "full_name", asc: true },
       initial_asc: { col: "initial_revenue", asc: true },
       initial_desc: { col: "initial_revenue", asc: false },
-      current_asc: { col: "current_revenue", asc: true },
-      current_desc: { col: "current_revenue", asc: false },
     };
+    // "Fat. Atual" junta equipe + Clínica Ryka, então a ordem é feita em memória.
     const MEMORY_SORTS = new Set([
+      "current_asc",
+      "current_desc",
       "evolution_asc",
       "evolution_desc",
       "record_asc",
@@ -510,7 +512,7 @@ Deno.serve(async (req) => {
     // Colunas de faturamento: na ordem CRESCENTE os clientes sem preenchimento
     // (null) devem vir agrupados primeiro, seguidos dos zerados, para que o time
     // consiga localizar e completar o cadastro. Na decrescente eles vão para o fim.
-    const isRevenueSort = orderColumn === "initial_revenue" || orderColumn === "current_revenue";
+    const isRevenueSort = orderColumn === "initial_revenue";
     const orderNullsFirst = isRevenueSort ? orderAscending : false;
 
 
@@ -779,6 +781,27 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Lê todas as linhas de uma tabela filha, em lotes de ids e páginas de 1000.
+    const fetchByClients = async (table: string, columns: string, orderBy: string) => {
+      const rows: any[] = [];
+      for (let i = 0; i < clientIds.length; i += 150) {
+        const ids = clientIds.slice(i, i + 150);
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase
+            .from(table)
+            .select(columns)
+            .in("client_id", ids)
+            .order("client_id")
+            .order(orderBy)
+            .range(from, from + 999);
+          if (error) return { data: rows, error };
+          rows.push(...(data ?? []));
+          if (!data || data.length < 1000) break;
+        }
+      }
+      return { data: rows, error: null };
+    };
+
     // Fetch all enrichment data in parallel
     const [
       metricsResult,
@@ -788,6 +811,7 @@ Deno.serve(async (req) => {
       rykaResult,
       revenueHistoryResult,
       clinicsResult,
+      rykaStatsResult,
     ] = await Promise.all([
       supabase
         .from("client_latest_metrics")
@@ -818,15 +842,14 @@ Deno.serve(async (req) => {
         .in("client_id", clientIds)
         .order("created_at", { ascending: false }),
 
-      supabase
-        .from("client_revenue_history")
-        .select("client_id, month, revenue")
-        .in("client_id", clientIds),
+      fetchByClients("client_revenue_history", "client_id, month, revenue", "month"),
 
       supabase
         .from("client_clinics")
         .select("client_id, name, is_primary")
         .in("client_id", clientIds),
+
+      fetchByClients("client_ryka_stats", "client_id, period_month, revenue_brl", "period_month"),
     ]);
 
     // Fetch form titles separately
@@ -900,6 +923,30 @@ Deno.serve(async (req) => {
       }
     });
 
+    // Fat. Atual: último mês fechado com valor (equipe + Clínica Ryka).
+    const manualRevenueMap = new Map<string, any[]>();
+    revenueHistoryResult.data?.forEach((h: any) => {
+      const list = manualRevenueMap.get(h.client_id) ?? [];
+      list.push(h);
+      manualRevenueMap.set(h.client_id, list);
+    });
+    const rykaRevenueMap = new Map<string, any[]>();
+    rykaStatsResult.data?.forEach((r: any) => {
+      const list = rykaRevenueMap.get(r.client_id) ?? [];
+      list.push(r);
+      rykaRevenueMap.set(r.client_id, list);
+    });
+    const revenueMonthNow = saoPauloMonth();
+
+    // O recorde segue a mesma soma de fontes: o maior valor mensal entre equipe e Clínica Ryka.
+    rykaStatsResult.data?.forEach((r: any) => {
+      const rev = Number(r.revenue_brl) || 0;
+      const current = revenueRecordMap.get(r.client_id);
+      if (rev > 0 && (!current || rev > current.revenue)) {
+        revenueRecordMap.set(r.client_id, { month: String(r.period_month).slice(0, 7), revenue: rev });
+      }
+    });
+
     // Clinics count per client
     const clinicsMap = new Map<string, { count: number; primary: string | null }>();
     clinicsResult.data?.forEach((c: any) => {
@@ -917,9 +964,17 @@ Deno.serve(async (req) => {
         ? teamUsersMap.get(client.responsible_user_id)
         : null;
       const clinicsInfo = clinicsMap.get(client.id) || { count: 0, primary: null };
+      const currentRevenue = pickCurrentRevenue(
+        manualRevenueMap.get(client.id) ?? [],
+        rykaRevenueMap.get(client.id) ?? [],
+        client,
+        revenueMonthNow,
+      );
 
       return {
         ...client,
+        current_revenue: currentRevenue.revenue,
+        current_revenue_month: currentRevenue.month,
         // Somente produtos ativos alimentam badges/filtros
         products:
           client.client_products
@@ -1008,9 +1063,17 @@ Deno.serve(async (req) => {
     if (isMemorySort) {
       const asc = sortParam.endsWith("_asc");
       const isEvolution = sortParam.startsWith("evolution");
+      const isCurrent = sortParam.startsWith("current");
       filteredClients = [...filteredClients].sort((a: any, b: any) => {
         let av: number, bv: number;
-        if (isEvolution) {
+        if (isCurrent) {
+          // Sem valor: primeiro na ordem crescente (para completar), por último na decrescente.
+          const an = a.current_revenue === null || a.current_revenue === undefined;
+          const bn = b.current_revenue === null || b.current_revenue === undefined;
+          if (an !== bn) return (an ? -1 : 1) * (asc ? 1 : -1);
+          av = Number(a.current_revenue) || 0;
+          bv = Number(b.current_revenue) || 0;
+        } else if (isEvolution) {
           av = (Number(a.current_revenue) || 0) - (Number(a.initial_revenue) || 0);
           bv = (Number(b.current_revenue) || 0) - (Number(b.initial_revenue) || 0);
         } else {

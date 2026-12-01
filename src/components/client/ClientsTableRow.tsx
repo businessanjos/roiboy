@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { formatRevenueMonth } from "@/lib/cs/clientRevenue";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -222,7 +223,7 @@ export const ClientsTableRow = memo(function ClientsTableRow({
                   </span>
                   {client.current_revenue_month && (
                     <span className="text-[10px] text-muted-foreground">
-                      {format(new Date(client.current_revenue_month + "-01"), "MMM/yy", { locale: ptBR })}
+                      {formatRevenueMonth(client.current_revenue_month)}
                     </span>
                   )}
                 </div>
@@ -271,7 +272,7 @@ export const ClientsTableRow = memo(function ClientsTableRow({
                     {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(Number(client.revenue_record.revenue))}
                   </span>
                   <span className="text-[10px] text-muted-foreground">
-                    {format(new Date(client.revenue_record.month + "-01"), "MMM/yy", { locale: ptBR })}
+                    {formatRevenueMonth(client.revenue_record.month)}
                   </span>
                 </div>
               </TooltipTrigger>

@@ -1,3 +1,5 @@
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
 
 /** Lê um valor digitado em reais ("38.810,50"); vazio ou inválido vira null. */
@@ -6,6 +8,13 @@ export const parseCurrencyInput = (raw: string): number | null => {
   const cleaned = raw.replace(/\./g, "").replace(",", ".").replace(/[^\d.-]/g, "");
   const n = parseFloat(cleaned);
   return Number.isFinite(n) ? n : null;
+};
+
+/** Rótulo "nov/26" de um mês YYYY-MM, sem passar por UTC (que mostrava o mês anterior no Brasil). */
+export const formatRevenueMonth = (month: string | null | undefined): string => {
+  const match = /^(\d{4})-(\d{2})/.exec(month ?? "");
+  if (!match) return "";
+  return format(new Date(Number(match[1]), Number(match[2]) - 1, 1), "MMM/yy", { locale: ptBR });
 };
 
 /** O "faturamento atual" da cliente é sempre o do mês mais recente informado pela equipe. */
