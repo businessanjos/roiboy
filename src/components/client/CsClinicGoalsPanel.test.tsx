@@ -8,10 +8,11 @@ const add = vi.hoisted(() => vi.fn());
 const undo = vi.hoisted(() => vi.fn());
 const saveGoal = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ checks: [] as unknown[] }));
+const using = vi.hoisted(() => (days: number) => ({ hasAccess: true, lastLoginAt: new Date(Date.now() - days * 86_400_000).toISOString() }));
 const unit = (id: string, name: string) => ({ id, name, revenue: 50, goal: 500 });
 const stat = (revenue: number, goal: number, units: unknown[] = []) => ({ revenue, goal, units, updatedAt: "2026-12-01T12:00:00Z" });
 vi.mock("@/hooks/useCsClinicGoals", () => ({
-  useCsClinicGoals: () => ({ isLoading: false, isFetching: false, isError: false, refetch: vi.fn(), data: { stats: new Map([["longe", stat(100, 1000, [unit("m", "Matriz Longe"), unit("f", "Filial Longe")])], ["perto", stat(960, 1000, [unit("u", "Unidade única")])], ["bateu", stat(1200, 1000)]]), phones: new Map(), photos: new Map(), conversations: new Map() } }),
+  useCsClinicGoals: () => ({ isLoading: false, isFetching: false, isError: false, refetch: vi.fn(), data: { stats: new Map([["longe", stat(100, 1000, [unit("m", "Matriz Longe"), unit("f", "Filial Longe")])], ["perto", stat(960, 1000, [unit("u", "Unidade única")])], ["bateu", stat(1200, 1000)]]), usage: new Map([["longe", using(2)], ["perto", using(20)], ["bateu", using(0)], ["parada", using(45)], ["sem", { hasAccess: true, lastLoginAt: null }]]), phones: new Map(), photos: new Map(), conversations: new Map() } }),
   useCsClinicGoalChecks: () => ({ data: state.checks }),
   useSaveClientMonthRevenue: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSaveClientMonthGoal: () => ({ mutateAsync: saveGoal, isPending: false }),
@@ -22,16 +23,38 @@ vi.mock("./CsGoalContactSheet", () => ({ CsGoalContactSheet: () => <div data-tes
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const client = (client_id: string, full_name: string) => ({ client_id, full_name, consultant_name: "TESTE QA", status: "active", last_checkpoint_at: null, last_contact_at: null, last_summary: null, last_interaction_at: null });
-const clients = [client("bateu", "Clínica Bateu"), client("longe", "Clínica Longe"), client("sem", "Clínica Sem Meta"), client("perto", "Clínica Perto")];
+const clients = [client("bateu", "Clínica Bateu"), client("longe", "Clínica Longe"), client("sem", "Clínica Sem Meta"), client("perto", "Clínica Perto"), client("parada", "Clínica Parada")];
 const show = () => render(<MemoryRouter><TooltipProvider><CsClinicGoalsPanel clients={clients} loading={false} failed={false} /></TooltipProvider></MemoryRouter>);
+const pickUsage = (name: RegExp) => {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Uso do Clínica Ryka" }), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name }));
+};
+Element.prototype.scrollIntoView = vi.fn();
+Element.prototype.hasPointerCapture = vi.fn(() => false);
+Element.prototype.releasePointerCapture = vi.fn();
 const names = () => screen.getAllByRole("link").map(link => link.textContent);
 
 describe("lista de metas do CS", () => {
   beforeEach(() => { add.mockReset(); undo.mockReset(); saveGoal.mockReset(); state.checks = []; });
   it("abre com as mais próximas de bater a meta primeiro e sem texto de espera", () => {
     show();
-    expect(names()).toEqual(["Clínica Perto", "Clínica Longe", "Clínica Bateu", "Clínica Sem Meta"]);
+    expect(names()).toEqual(["Clínica Perto", "Clínica Longe", "Clínica Bateu"]);
     expect(screen.queryByText(/Aguardando dados/)).toBeNull();
+  });
+  it("lista só quem usa o Clínica Ryka e o filtro de uso mostra as demais", () => {
+    show();
+    expect(names()).not.toContain("Clínica Parada");
+    expect(names()).not.toContain("Clínica Sem Meta");
+    pickUsage(/Mais de 1 semana sem acessar/);
+    expect(names()).toEqual(["Clínica Perto", "Clínica Parada"]);
+    pickUsage(/Mais de 1 mês sem acessar/);
+    expect(names()).toEqual(["Clínica Parada"]);
+    pickUsage(/Sem uso/);
+    expect(names()).toEqual(["Clínica Sem Meta"]);
+  });
+  it("não deixa editar a meta de quem usa o Clínica Ryka", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Editar meta de Clínica Perto" })).toBeNull();
   });
   it("filtra quem já bateu a meta e quem falta até 5%", () => {
     show();
@@ -80,11 +103,12 @@ describe("lista de metas do CS", () => {
     expect(screen.queryByRole("group", { name: "Ordem dos nomes" })).toBeNull();
   });
   it("salva a meta do mês selecionado pelo clique no valor", async () => {
-    saveGoal.mockResolvedValue("perto");
+    saveGoal.mockResolvedValue("parada");
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Editar meta de Clínica Perto" }));
+    pickUsage(/Mais de 1 mês sem acessar/);
+    fireEvent.click(screen.getByRole("button", { name: "Editar meta de Clínica Parada" }));
     fireEvent.change(screen.getByLabelText(/^Meta de /), { target: { value: "2.500,50" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ clientId: "perto", month: new Date().toISOString().slice(0, 7), value: 2500.5 }));
+    await waitFor(() => expect(saveGoal).toHaveBeenCalledWith({ clientId: "parada", month: new Date().toISOString().slice(0, 7), value: 2500.5 }));
   });
 });

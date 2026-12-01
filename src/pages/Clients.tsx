@@ -34,6 +34,14 @@ import { ClientKanban } from "@/components/client/ClientKanban";
 import { OnboardingOrchestrated } from "@/components/client/OnboardingOrchestrated";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { ClinicUsageBadge } from "@/components/ryka/ClinicUsageBadge";
+
+const RYKA_USAGE_OPTIONS = [
+  { value: "em_uso", label: "Em uso (acessou em até 14 dias)" },
+  { value: "atencao", label: "15 a 30 dias sem acesso" },
+  { value: "parada", label: "Mais de 1 mês sem acesso" },
+  { value: "sem_uso", label: "Sem uso (nunca acessou)" },
+];
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import { ClientInfoForm, ClientFormData, getEmptyClientFormData, mergePendingEmail } from "@/components/client/ClientInfoForm";
@@ -302,6 +310,7 @@ export default function Clients() {
   const [filterProduct, setFilterProduct] = usePersistedFilter<string>("clients", "product", "all");
   
   const [filterContract, setFilterContract] = usePersistedFilter<string>("clients", "contract", "all");
+  const [filterRyka, setFilterRyka] = usePersistedFilter<string>("clients", "rykaUsage", "all");
   const [filterResponsible, setFilterResponsible] = usePersistedFilter<string>("clients", "responsible", "all");
   const [filterLinks, setFilterLinks] = usePersistedFilter<string>("clients", "links", "all");
   const [filterCountry, setFilterCountry] = usePersistedFilter<string>("clients", "country", "all");
@@ -480,6 +489,7 @@ export default function Clients() {
       if (searchQuery) baseParams["search"] = searchQuery;
       if (filterResponsible !== "all") baseParams["responsible_user_id"] = filterResponsible;
       if (filterProduct !== "all") baseParams["product_id"] = filterProduct;
+      if (filterRyka !== "all") baseParams["ryka_usage"] = filterRyka;
       
       if (effectiveContractFilter) baseParams["contract_filter"] = effectiveContractFilter;
       if (filterClientStatus !== "all" && activeTab === "all") baseParams["client_status"] = filterClientStatus;
@@ -618,6 +628,7 @@ export default function Clients() {
       if (searchQuery) params.set("search", searchQuery);
       if (filterResponsible !== "all") params.set("responsible_user_id", filterResponsible);
       if (filterProduct !== "all") params.set("product_id", filterProduct);
+      if (filterRyka !== "all") params.set("ryka_usage", filterRyka);
       
       if (effectiveContractFilter) params.set("contract_filter", effectiveContractFilter);
       if (filterClientStatus !== "all" && activeTab === "all") params.set("client_status", filterClientStatus);
@@ -884,6 +895,7 @@ export default function Clients() {
       if (searchQuery) p.set("search", searchQuery);
       if (filterResponsible !== "all") p.set("responsible_user_id", filterResponsible);
       if (filterProduct !== "all") p.set("product_id", filterProduct);
+      if (filterRyka !== "all") p.set("ryka_usage", filterRyka);
       // Respect user's explicit contract filter; otherwise scope by tab
       if (filterContract !== "all") p.set("contract_filter", filterContract);
       else p.set("contract_filter", contract);
@@ -928,7 +940,7 @@ export default function Clients() {
       fetchTabCounts();
     }, 800);
     return () => clearTimeout(timer);
-  }, [searchQuery, filterCompany, filterResponsible, filterProduct, filterContract, filterClientStatus, filterLinks, filterCountry, filterEducation, filterArea, filterSpecialty, filterRevenueMissing, sortOrder, activeTab, filterPeriod, filterPeriodStart, filterPeriodEnd]);
+  }, [searchQuery, filterCompany, filterResponsible, filterProduct, filterRyka, filterContract, filterClientStatus, filterLinks, filterCountry, filterEducation, filterArea, filterSpecialty, filterRevenueMissing, sortOrder, activeTab, filterPeriod, filterPeriodStart, filterPeriodEnd]);
 
   // Fetch client stages when account is available
   useEffect(() => {
@@ -1475,6 +1487,7 @@ export default function Clients() {
     filterCompany !== "all",
     filterClientStatus !== "all",
     filterProduct !== "all",
+    filterRyka !== "all",
     filterContract !== "all",
     filterResponsible !== "all",
     filterLinks !== "all",
@@ -1491,6 +1504,7 @@ export default function Clients() {
     setFilterCompany("all");
     setFilterClientStatus("all");
     setFilterProduct("all");
+    setFilterRyka("all");
     setFilterContract("all");
     setFilterResponsible("all");
     setFilterLinks("all");
@@ -1649,6 +1663,22 @@ export default function Clients() {
                     <SelectItem value="none">Sem produto</SelectItem>
                     {products.map(p => (
                       <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Uso do Clínica Ryka */}
+              <div className="space-y-1.5 min-w-[160px]">
+                <Label className="text-xs text-muted-foreground">Clínica Ryka</Label>
+                <Select value={filterRyka} onValueChange={setFilterRyka}>
+                  <SelectTrigger className="h-9 bg-background" aria-label="Clínica Ryka">
+                    <SelectValue placeholder="Todos" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    {RYKA_USAGE_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1851,6 +1881,7 @@ export default function Clients() {
     if (periodRange) chips.push({ key: "period", label: `Período: ${periodLabel}`, clear: () => { setFilterPeriod("all"); setFilterPeriodStart(""); setFilterPeriodEnd(""); } });
     if (filterClientStatus !== "all") chips.push({ key: "cs", label: filterClientStatus === "active" ? "Status: Ativo" : filterClientStatus === "churn_risk" ? "Risco de churn" : filterClientStatus === "no_contract" ? "Sem contrato" : "Churned", clear: () => setFilterClientStatus("all") });
     if (filterProduct !== "all") chips.push({ key: "prod", label: products.find((p) => p.id === filterProduct)?.name || "Produto", clear: () => setFilterProduct("all") });
+    if (filterRyka !== "all") chips.push({ key: "ryka", label: `Clínica Ryka: ${RYKA_USAGE_OPTIONS.find((o) => o.value === filterRyka)?.label ?? filterRyka}`, clear: () => setFilterRyka("all") });
     if (filterContract !== "all") chips.push({ key: "ct", label: `Contrato: ${({ active: "Ativo", expired: "Expirado", urgent: "30 dias", warning: "60 dias", pending: "Pendente", cancelled: "Cancelado", suspended: "Suspenso", none: "Sem contrato" } as Record<string, string>)[filterContract] ?? filterContract}`, clear: () => setFilterContract("all") });
     if (filterResponsible !== "all") chips.push({ key: "resp", label: filterResponsible === "none" ? "Sem responsável" : teamUsers.find((u) => u.id === filterResponsible)?.name || "Responsável", clear: () => setFilterResponsible("all") });
     if (filterLinks !== "all") chips.push({ key: "links", label: "Com vínculos", clear: () => setFilterLinks("all") });
@@ -3102,6 +3133,7 @@ export default function Clients() {
                   <TableRow className="bg-muted hover:bg-muted">
                     <TableHead className="font-medium sticky left-0 top-0 bg-muted z-40 w-[240px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">Cliente</TableHead>
                     <TableHead className="font-medium text-center w-[160px] bg-muted">Produto</TableHead>
+                    <TableHead className="font-medium text-center min-w-[100px] bg-muted">Clínica Ryka</TableHead>
                     <TableHead className="font-medium text-center min-w-[160px] bg-muted">Vínculo</TableHead>
                     <TableHead className="font-medium text-center min-w-[140px] bg-muted">Área de Atuação</TableHead>
                     <TableHead className="font-medium text-center min-w-[130px] bg-muted">Formação</TableHead>
@@ -3135,7 +3167,6 @@ export default function Clients() {
                         </>
                       );
                     })()}
-                    <TableHead className="font-medium text-center min-w-[100px] bg-muted">Clínica Ryka</TableHead>
                     <TableHead className="font-medium text-center min-w-[110px] bg-muted">Entrada</TableHead>
                     <TableHead className="font-medium text-center min-w-[140px] bg-muted">Contrato</TableHead>
 
@@ -3279,6 +3310,25 @@ export default function Clients() {
                               </TooltipProvider>
                             )}
                           </button>
+                        </TableCell>
+                        {/* Clínica Ryka: uso pelo último acesso */}
+                        <TableCell className="text-center">
+                          {(() => {
+                            const s = client.ryka_status || "none";
+                            if (s === "none") return <span className="text-xs text-muted-foreground">—</span>;
+                            if (s === "active") return <ClinicUsageBadge lastLoginAt={client.ryka_last_login_at ?? null} />;
+                            const meta: Record<string, { label: string; cls: string; dot: string }> = {
+                              pending: { label: "Pendente", cls: "text-warning-strong bg-warning-soft dark:bg-warning/30 dark:text-warning", dot: "bg-warning" },
+                              error: { label: "Erro", cls: "text-danger-strong bg-danger-soft dark:bg-danger/30 dark:text-danger", dot: "bg-danger" },
+                            };
+                            const m = meta[s];
+                            return (
+                              <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium", m.cls)}>
+                                <span className={cn("h-1.5 w-1.5 rounded-full", m.dot)} />
+                                {m.label}
+                              </span>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell className="text-center">
                           {linksMap[client.id]?.length ? (
@@ -3430,26 +3480,6 @@ export default function Clients() {
                           )}
                         </TableCell>
 
-
-                        {/* Ryka */}
-                        <TableCell className="text-center">
-                          {(() => {
-                            const s = client.ryka_status || "none";
-                            if (s === "none") return <span className="text-xs text-muted-foreground">—</span>;
-                            const meta: Record<string, { label: string; cls: string; dot: string }> = {
-                              active: { label: "Ativo", cls: "text-success-strong bg-success-soft dark:bg-success/30 dark:text-success", dot: "bg-success" },
-                              pending: { label: "Pendente", cls: "text-warning-strong bg-warning-soft dark:bg-warning/30 dark:text-warning", dot: "bg-warning" },
-                              error: { label: "Erro", cls: "text-danger-strong bg-danger-soft dark:bg-danger/30 dark:text-danger", dot: "bg-danger" },
-                            };
-                            const m = meta[s];
-                            return (
-                              <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium", m.cls)}>
-                                <span className={cn("h-1.5 w-1.5 rounded-full", m.dot)} />
-                                {m.label}
-                              </span>
-                            );
-                          })()}
-                        </TableCell>
 
                         {/* Entrada na mentoria */}
                         <TableCell className="text-center">

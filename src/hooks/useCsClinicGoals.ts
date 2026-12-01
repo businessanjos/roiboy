@@ -4,6 +4,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { clinicContactMarker, clinicGoalsChanged, readClinicContactMonth, readClinicGoalDetails, readClinicRykaAccess, resolveClinicRevenue, resolveClinicGoal } from "@/lib/cs/clinicGoalMetrics";
+import type { ClinicUsageInfo } from "@/lib/ryka/clinicUsage";
 import { saveClientMonthRevenue } from "@/lib/cs/clientRevenue";
 import { filterVisiblePeople } from "@/lib/peopleVisibility";
 import { isCsTeamRoleName } from "@/lib/cs/csTeam";
@@ -50,14 +51,18 @@ export function useCsClinicGoals(month: string, clientIds: string[]) {
     queryFn: async () => {
       if (!accountId || !userId) throw new Error("Sessão indisponível");
       const visible = new Set(clientIds);
-      const [stats, manual, clients, conversations, goals] = await Promise.all([
+      const [stats, manual, clients, conversations, goals, provisions] = await Promise.all([
         fetchAllRows<{ client_id: string; revenue_brl: number; raw_payload: unknown; updated_at: string }>((from, to) => supabase.from("client_ryka_stats").select("client_id, revenue_brl, raw_payload, updated_at").eq("account_id", accountId).eq("period_month", `${month}-01`).eq("source", "clinica_ryka").order("id").range(from, to)),
         fetchAllRows<{ client_id: string; revenue: number }>((from, to) => supabase.from("client_revenue_history").select("client_id, revenue").eq("account_id", accountId).eq("month", month).order("id").range(from, to)),
         fetchAllRows<{ id: string; phone_e164: string; logo_url: string | null }>((from, to) => supabase.from("clients").select("id, phone_e164, logo_url").eq("account_id", accountId).order("id").range(from, to)),
         fetchAllRows<{ id: string; client_id: string | null; phone_e164: string }>((from, to) => supabase.from("zapp_conversations").select("id, client_id, phone_e164").eq("account_id", accountId).eq("sector_id", "operacoes").eq("is_group", false).order("updated_at", { ascending: false }).order("id").range(from, to)),
         fetchAllRows<{ client_id: string; goal_amount: number }>((from, to) => supabase.from("client_monthly_goal_overrides").select("client_id, goal_amount").eq("account_id", accountId).eq("month", month).order("client_id").range(from, to)),
+        fetchAllRows<{ client_id: string; status: string; ryka_response: unknown }>((from, to) => supabase.from("client_ryka_provisions").select("client_id, status, ryka_response").eq("account_id", accountId).order("created_at", { ascending: false }).order("id").range(from, to)),
       ]);
-      for (const result of [stats, manual, clients, conversations, goals]) if (result.error) throw result.error;
+      for (const result of [stats, manual, clients, conversations, goals, provisions]) if (result.error) throw result.error;
+      // Uso do Clínica Ryka: último acesso da clínica, pela liberação mais recente de cada cliente.
+      const usage = new Map<string, ClinicUsageInfo>();
+      for (const row of provisions.data) if (visible.has(row.client_id) && !usage.has(row.client_id)) usage.set(row.client_id, { hasAccess: row.status === "success" || row.status === "active", lastLoginAt: readClinicRykaAccess(row).lastLoginAt });
       // Faturamento: o valor informado pela equipe permanece; o do Clínica Ryka só vale quando é maior.
       const rykaByClient = new Map(stats.data.map(r => [r.client_id, r]));
       const manualByClient = new Map(manual.data.map(r => [r.client_id, r.revenue]));
@@ -68,6 +73,7 @@ export function useCsClinicGoals(month: string, clientIds: string[]) {
           const details = readClinicGoalDetails(ryka?.raw_payload);
           return [id, { ...resolveClinicRevenue(manualByClient.get(id), ryka?.revenue_brl), updatedAt: ryka?.updated_at ?? null, ...details, ...resolveClinicGoal(goalByClient.get(id), details.goal) }] as const;
         })),
+        usage,
         phones: new Map(clients.data.filter(r => visible.has(r.id)).map(r => [r.id, r.phone_e164])),
         photos: new Map(clients.data.filter(r => visible.has(r.id) && r.logo_url).map(r => [r.id, r.logo_url as string])),
         conversations: new Map(conversations.data.filter(r => r.client_id && visible.has(r.client_id)).reverse().map(r => [r.client_id, r.id])),
@@ -217,14 +223,14 @@ export function useClientClinicGoalHistory(clientId: string | undefined) {
       const [stats, manual, provision, goals] = await Promise.all([
         supabase.from("client_ryka_stats").select("period_month, revenue_brl, raw_payload, updated_at").eq("client_id", clientId).eq("source", "clinica_ryka").order("period_month"),
         supabase.from("client_revenue_history").select("month, revenue").eq("client_id", clientId).order("month"),
-        supabase.from("client_ryka_provisions").select("ryka_response").eq("client_id", clientId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+        supabase.from("client_ryka_provisions").select("status, ryka_response").eq("client_id", clientId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("client_monthly_goal_overrides").select("month, goal_amount").eq("client_id", clientId).order("month"),
       ]);
       if (stats.error) throw stats.error;
       if (manual.error) throw manual.error;
       if (provision.error) throw provision.error;
       if (goals.error) throw goals.error;
-      return { rows: stats.data ?? [], manual: manual.data ?? [], goals: goals.data ?? [], access: readClinicRykaAccess(provision.data) };
+      return { rows: stats.data ?? [], manual: manual.data ?? [], goals: goals.data ?? [], access: readClinicRykaAccess(provision.data), hasAccess: provision.data?.status === "success" || provision.data?.status === "active" };
     },
   });
 }

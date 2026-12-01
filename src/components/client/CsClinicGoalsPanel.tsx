@@ -17,6 +17,7 @@ import { PagerFor } from "@/components/ui/list-pagination";
 import { useCsClinicGoalCheckActions, useCsClinicGoalChecks, useCsClinicGoals, type ClinicGoalCheck } from "@/hooks/useCsClinicGoals";
 import type { CheckpointRow } from "@/hooks/useClientCheckins";
 import { CLINIC_GOAL_BANDS, clinicGoalMissingPercent, clinicGoalProgress, compareClosestToGoal, matchesClinicGoalBand, type ClinicGoalBand } from "@/lib/cs/clinicGoalMetrics";
+import { CLINIC_USAGE_FILTERS, clinicUsageLevel, daysSince, formatLastAccess, matchesClinicUsageFilter, usesClinicRyka, type ClinicUsageFilter } from "@/lib/ryka/clinicUsage";
 import { cn } from "@/lib/utils";
 import { CsGoalContactSheet, type CsGoalContact } from "./CsGoalContactSheet";
 import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
@@ -83,6 +84,8 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
   const [band, setBand] = useState<ClinicGoalBand>("all");
   const [search, setSearch] = useState("");
   const [checkFilter, setCheckFilter] = useState("all");
+  // Abre só com quem usa de fato o Clínica Ryka (acessou nos últimos 30 dias).
+  const [usage, setUsage] = useState<ClinicUsageFilter>("using");
   const [consultant, setConsultant] = usePersistedFilter<string>("cs-clinic-goals", "consultant", "all");
   const [contact, setContact] = useState<CsGoalContact | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -101,7 +104,7 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
 
   const consultants = [...new Set(clients.map(c => c.consultant_name).filter((n): n is string => !!n))].sort();
   const months = Array.from({ length: 24 }, (_, i) => format(subMonths(new Date(), i), "yyyy-MM"));
-  const rows = useMemo(() => {
+  const allRows = useMemo(() => {
     const byClient = new Map<string, ClinicGoalCheck[]>();
     for (const check of checksQuery.data ?? []) byClient.set(check.clientId, [...(byClient.get(check.clientId) ?? []), check]);
     return clients.map(client => {
@@ -110,9 +113,11 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
       const checks = byClient.get(client.client_id) ?? [];
       const missing = clinicGoalMissingPercent(progress);
       const tone: Tone = progress.reached ? "reached" : missing !== null && missing <= 10 ? "near" : "open";
-      return { ...client, metrics, progress, checks, check: checks.find(c => c.month === month), tone };
+      const usageInfo = query.data?.usage?.get(client.client_id);
+      return { ...client, metrics, progress, checks, check: checks.find(c => c.month === month), tone, usageInfo, usageLevel: clinicUsageLevel(usageInfo), canEditGoal: !usesClinicRyka(usageInfo) };
     });
   }, [clients, query.data, checksQuery.data, month]);
+  const rows = useMemo(() => allRows.filter(row => matchesClinicUsageFilter(row.usageInfo, usage)), [allRows, usage]);
 
   const term = search.trim().toLocaleLowerCase("pt-BR");
   const base = rows.filter(row => {
@@ -129,11 +134,12 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
     return compareClosestToGoal(a.progress, b.progress) || byName(a, b);
   });
   const isLoading = loading || query.isLoading;
-  const pg = usePagedList(filtered, { resetKey: [month, search, band, consultant, checkFilter, sort, nameOrder], isLoading, defaultPageSize: 50 });
+  const pg = usePagedList(filtered, { resetKey: [month, search, band, consultant, checkFilter, usage, sort, nameOrder], isLoading, defaultPageSize: 50 });
   const measured = rows.filter(r => r.metrics);
   const revenue = measured.reduce((sum, r) => sum + (r.metrics?.revenue ?? 0), 0);
-  const hasFilters = band !== "all" || consultant !== "all" || checkFilter !== "all" || !!term;
-  const clearFilters = () => { setBand("all"); setConsultant("all"); setCheckFilter("all"); setSearch(""); };
+  const hasFilters = band !== "all" || consultant !== "all" || checkFilter !== "all" || usage !== "using" || !!term;
+  const usageSummary = usage === "using" ? (rows.length === 1 ? "cliente em uso do Clínica Ryka" : "clientes em uso do Clínica Ryka") : usage === "week" ? "há mais de 1 semana sem acessar" : usage === "month" ? "há mais de 1 mês sem acessar" : usage === "never" ? "sem uso do Clínica Ryka" : rows.length === 1 ? "cliente ativa" : "clientes ativas";
+  const clearFilters = () => { setBand("all"); setConsultant("all"); setCheckFilter("all"); setUsage("using"); setSearch(""); };
 
   const openContact = (row: typeof rows[number]) => {
     const phone = query.data?.phones.get(row.client_id);
@@ -166,7 +172,7 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
     <header className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
         <h1 className="flex items-center gap-2 text-xl font-semibold"><Target className="h-5 w-5" />Metas & faturamento</h1>
-        <p className="text-xs text-muted-foreground"><span className="capitalize">{monthLabel(month)}</span> · {rows.length} {rows.length === 1 ? "cliente ativa" : "clientes ativas"}</p>
+        <p className="text-xs text-muted-foreground"><span className="capitalize">{monthLabel(month)}</span> · {rows.length} {usageSummary}</p>
       </div>
       <div className="flex items-center gap-1">
         <Button variant="ghost" size="icon" className="h-11 w-11 text-muted-foreground sm:h-9 sm:w-9" aria-label="Atualizar" disabled={query.isFetching} onClick={() => { void query.refetch(); void actions.refresh(); }}>{query.isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button>
@@ -185,6 +191,7 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
         <Select value={month} onValueChange={setMonth}><SelectTrigger className={control} aria-label="Mês"><SelectValue /></SelectTrigger><SelectContent>{months.map(m => <SelectItem key={m} value={m}>{m === thisMonth ? "Este mês" : m === lastMonth ? "Mês passado" : <span className="capitalize">{monthLabel(m)}</span>}</SelectItem>)}</SelectContent></Select>
         <Select value={consultant} onValueChange={setConsultant}><SelectTrigger className={control} aria-label="Consultor"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os consultores</SelectItem>{consultants.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select>
         <Select value={checkFilter} onValueChange={setCheckFilter}><SelectTrigger className={cn(control, "sm:w-[160px]")} aria-label="Check"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os checks</SelectItem><SelectItem value="pending">Falta dar check</SelectItem><SelectItem value="done">Check dado</SelectItem></SelectContent></Select>
+        <Select value={usage} onValueChange={value => setUsage(value as ClinicUsageFilter)}><SelectTrigger className={cn(control, "sm:w-[250px]")} aria-label="Uso do Clínica Ryka"><SelectValue /></SelectTrigger><SelectContent>{CLINIC_USAGE_FILTERS.map(option => <SelectItem key={option.value} value={option.value}>{option.label} · {allRows.filter(row => matchesClinicUsageFilter(row.usageInfo, option.value)).length}</SelectItem>)}</SelectContent></Select>
         <Select value={sort} onValueChange={setSort}><SelectTrigger className={cn(control, "sm:w-[210px]")} aria-label="Ordem"><SelectValue /></SelectTrigger><SelectContent>{SORTS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent></Select>
         {sort === "name" && <div role="group" aria-label="Ordem dos nomes" className="flex h-11 w-full overflow-hidden rounded-md border sm:h-9 sm:w-auto">
           {([["asc", "A a Z"], ["desc", "Z a A"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={nameOrder === value} onClick={() => setNameOrder(value)} className={cn("flex-1 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:flex-none", nameOrder === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{label}</button>)}
@@ -196,7 +203,7 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
       </div>
       {isLoading ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Carregando clínicas…</p> : failed || query.isError ? <p role="alert" className="px-3 py-8 text-sm text-destructive">Não foi possível atualizar os dados. {query.data ? "A última leitura continua visível." : "Tente novamente em Atualizar."}</p> : null}
       {!isLoading && !failed && <>
-        {filtered.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{rows.length ? "Nenhum cliente encontrado com esses filtros." : "Nenhum cliente na carteira disponível."}</p>}
+        {filtered.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{rows.length ? "Nenhum cliente encontrado com esses filtros." : allRows.length ? "Nenhum cliente nesse uso do Clínica Ryka." : "Nenhum cliente na carteira disponível."}</p>}
         {filtered.length > 0 && <div aria-hidden className={cn("hidden items-center gap-x-4 border-b bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground md:grid", cols)}><span /><span>Cliente</span><span>Faturamento e meta</span><span className="text-right">Check</span></div>}
         {filtered.length > 0 && <ul>{pg.items.map(row => {
           const units = row.metrics?.units ?? [];
@@ -209,10 +216,11 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
                 <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                   <span className="truncate">{row.consultant_name || "Sem consultor"}</span>
                   {units.length > 1 && <span className="shrink-0">· {units.length - 1} {units.length === 2 ? "filial" : "filiais"}</span>}
+                  {row.usageLevel !== "em_uso" && <span className={cn("shrink-0", row.usageLevel === "parada" && "text-destructive")} title={formatLastAccess(row.usageInfo?.lastLoginAt) ? `Último acesso: ${formatLastAccess(row.usageInfo?.lastLoginAt)}` : undefined}>· {row.usageLevel === "sem_uso" || row.usageLevel === "sem_acesso" ? "sem uso" : `${daysSince(row.usageInfo?.lastLoginAt ?? null)} dias sem acessar`}</span>}
                   {last && <span className="hidden shrink-0 xl:inline">· check {last.userName.split(" ")[0]} {format(new Date(last.at), "dd/MM HH:mm")}</span>}
                 </p>
               </div>
-              <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} editor={<ClinicRevenueEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-sm" />} goalEditor={<ClinicGoalEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-xs font-normal" />} /></div>
+              <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} editor={<ClinicRevenueEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-sm" />} goalEditor={row.canEditGoal ? <ClinicGoalEditor clientId={row.client_id} clientName={row.full_name} month={month} value={row.metrics} className="text-xs font-normal" /> : undefined} /></div>
               <div className="col-start-3 row-start-1 flex items-center justify-end gap-0.5 md:col-start-4">
                 {units.length > 1 && <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Ver filiais de ${row.full_name}`} aria-expanded={openUnits.has(row.client_id)} onClick={() => toggleUnits(row.client_id)}>{openUnits.has(row.client_id) ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</Button>}
                 {row.checks.length > 0 && <CheckHistory name={row.full_name} checks={row.checks} />}

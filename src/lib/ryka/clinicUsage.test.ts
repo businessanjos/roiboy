@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { usageBucket, usageScore, usageScoreBreakdown } from "./clinicUsage";
+import { clinicUsageLevel, formatLastAccess, matchesClinicUsageFilter, usageBucket, usageScore, usageScoreBreakdown, usesClinicRyka } from "./clinicUsage";
 const now = Date.parse("2026-11-10T12:00:00Z");
 const ago = (d: number) => new Date(now - d * 86_400_000).toISOString();
 describe("uso das clínicas Ryka", () => {
@@ -11,4 +11,37 @@ describe("uso das clínicas Ryka", () => {
   it("sem acesso pontua zero", () => expect(usageScore({ hasAccess: false, lastLoginAt: ago(0) }, now)).toBe(0));
   it("sem módulos e sem plano perde 25 pontos", () => expect(usageScore({ hasAccess: true, lastLoginAt: ago(0), activeUsers30d: 9, leads30d: 99, appointments30d: 50 }, now)).toBe(75));
   it("equipe parcial: 2 de 4 ativos vale 9 pontos", () => expect(usageScoreBreakdown({ hasAccess: true, lastLoginAt: null, activeUsers30d: 2, usersTotal: 4 }, now).equipe).toBe(9));
+});
+
+describe("uso do Clínica Ryka pelo último acesso", () => {
+  const at = (d: number | null) => ({ hasAccess: true, lastLoginAt: d === null ? null : ago(d) });
+  it("amarelo a partir de 15 dias e vermelho com mais de 1 mês sem acesso", () => {
+    expect(clinicUsageLevel(at(14), now)).toBe("em_uso");
+    expect(clinicUsageLevel(at(15), now)).toBe("atencao");
+    expect(clinicUsageLevel(at(30), now)).toBe("atencao");
+    expect(clinicUsageLevel(at(31), now)).toBe("parada");
+  });
+  it("quem nunca acessou fica como sem uso, e sem liberação como sem acesso", () => {
+    expect(clinicUsageLevel(at(null), now)).toBe("sem_uso");
+    expect(clinicUsageLevel({ hasAccess: false, lastLoginAt: ago(1) }, now)).toBe("sem_acesso");
+    expect(clinicUsageLevel(undefined, now)).toBe("sem_acesso");
+  });
+  it("mais de 1 mês sem acesso deixa de contar como quem usa", () => {
+    expect(usesClinicRyka(at(30), now)).toBe(true);
+    expect(usesClinicRyka(at(31), now)).toBe(false);
+    expect(usesClinicRyka(at(null), now)).toBe(false);
+    expect(usesClinicRyka(undefined, now)).toBe(false);
+  });
+  it("filtros de uso: em uso, mais de 1 semana, mais de 1 mês e sem uso", () => {
+    const pick = (d: number | null) => (["using", "week", "month", "never", "all"] as const).filter(f => matchesClinicUsageFilter(at(d), f, now));
+    expect(pick(3)).toEqual(["using", "all"]);
+    expect(pick(8)).toEqual(["using", "week", "all"]);
+    expect(pick(31)).toEqual(["week", "month", "all"]);
+    expect(pick(null)).toEqual(["never", "all"]);
+    expect(matchesClinicUsageFilter(undefined, "never", now)).toBe(true);
+  });
+  it("mostra o último acesso exato no horário de Brasília", () => {
+    expect(formatLastAccess("2026-11-28T17:32:00Z")).toBe("28/11/2026 às 14:32");
+    expect(formatLastAccess(null)).toBeNull();
+  });
 });

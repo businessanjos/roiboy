@@ -9,6 +9,7 @@ import { buildClinicGoalYear, clinicGoalMissingPercent, clinicGoalProgress, summ
 import { cn } from "@/lib/utils";
 import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
 import { ClinicGoalEditor } from "./ClinicGoalEditor";
+import { formatLastAccess, usesClinicRyka } from "@/lib/ryka/clinicUsage";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const compact = (value: number) => new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }).format(value);
@@ -59,6 +60,8 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
   const selected = months[Number(month.slice(5)) - 1];
   const access = ACCESS[query.data?.access.status ?? "none"];
   const lastLogin = query.data?.access.lastLoginAt;
+  // A meta só é definida pela equipe para quem não usa o Clínica Ryka (sem acesso há mais de 1 mês ou nunca entrou).
+  const canEditGoal = !!query.data && !usesClinicRyka({ hasAccess: query.data.hasAccess, lastLoginAt: lastLogin ?? null });
   const summary = summarizeClinicGoalYear(months);
   const scale = Math.max(1, ...months.map(item => Math.max(item.revenue ?? 0, item.goal ?? 0)));
   const progress = clinicGoalProgress(selected.revenue, selected.goal);
@@ -80,7 +83,7 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
         {query.data && <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <span>Clínica Ryka</span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium", access.cls)}><span className={cn("h-2 w-2 rounded-full", access.dot)} />{access.label}</span>
-          {lastLogin && <span>Último acesso {format(new Date(lastLogin), "dd/MM/yyyy")}</span>}
+          {lastLogin && <span>Último acesso {formatLastAccess(lastLogin)}</span>}
         </p>}
       </header>
 
@@ -94,7 +97,7 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
             <div className="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
               <p className="min-w-0 text-sm tabular-nums text-muted-foreground">
                 {editor(selected.revenue !== null ? "text-3xl tracking-tight" : "text-sm")}
-                <span className="ml-1.5">{hasGoal ? selected.revenue !== null ? "de " : "· Meta " : "· "}<ClinicGoalEditor clientId={clientId} clientName={clientName} month={month} value={selected} className="text-sm font-normal" /></span>
+                <span className="ml-1.5">{hasGoal ? selected.revenue !== null ? "de " : "· Meta " : "· "}{canEditGoal ? <ClinicGoalEditor clientId={clientId} clientName={clientName} month={month} value={selected} className="text-sm font-normal" /> : hasGoal ? brl(selected.goal as number) : "Sem meta"}</span>
               </p>
               {progress.percent !== null && <p className={cn("text-3xl font-semibold tabular-nums tracking-tight", tone === "reached" ? "text-success" : "text-foreground")}>{percent(progress.percent)}</p>}
             </div>

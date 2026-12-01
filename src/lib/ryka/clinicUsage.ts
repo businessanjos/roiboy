@@ -69,3 +69,46 @@ export const BUCKET_LABEL: Record<UsageBucket, string> = {
   nunca: "Liberada, nunca entrou",
   sem_acesso: "Acesso não liberado",
 };
+
+/** Uso do Clínica Ryka pelo último acesso de qualquer pessoa da clínica. */
+export type ClinicUsageLevel = "em_uso" | "atencao" | "parada" | "sem_uso" | "sem_acesso";
+export interface ClinicUsageInfo { hasAccess: boolean; lastLoginAt: string | null }
+
+/** Até 14 dias: em uso; de 15 a 30: atenção; mais de 30: parada (ativa sem uso); nunca entrou: sem uso. */
+export function clinicUsageLevel(u: ClinicUsageInfo | null | undefined, now = Date.now()): ClinicUsageLevel {
+  if (!u?.hasAccess) return "sem_acesso";
+  const d = daysSince(u.lastLoginAt, now);
+  if (d == null) return "sem_uso";
+  return d > 30 ? "parada" : d >= 15 ? "atencao" : "em_uso";
+}
+
+/** Usa de fato: acessou nos últimos 30 dias. Só quem não usa pode ter a meta definida pela equipe no ROY. */
+export function usesClinicRyka(u: ClinicUsageInfo | null | undefined, now = Date.now()) {
+  const level = clinicUsageLevel(u, now);
+  return level === "em_uso" || level === "atencao";
+}
+
+export type ClinicUsageFilter = "using" | "week" | "month" | "never" | "all";
+export const CLINIC_USAGE_FILTERS: { value: ClinicUsageFilter; label: string }[] = [
+  { value: "using", label: "Em uso" },
+  { value: "week", label: "Mais de 1 semana sem acessar" },
+  { value: "month", label: "Mais de 1 mês sem acessar" },
+  { value: "never", label: "Sem uso" },
+  { value: "all", label: "Todas" },
+];
+
+/** "Mais de 1 semana" inclui quem está há mais de 1 mês; "Sem uso" é quem nunca acessou. */
+export function matchesClinicUsageFilter(u: ClinicUsageInfo | null | undefined, filter: ClinicUsageFilter, now = Date.now()) {
+  if (filter === "all") return true;
+  const d = u?.hasAccess ? daysSince(u.lastLoginAt, now) : null;
+  if (filter === "never") return d == null;
+  if (d == null) return false;
+  return filter === "using" ? d <= 30 : filter === "week" ? d > 7 : d > 30;
+}
+
+/** Último acesso exato, no horário de Brasília. */
+export function formatLastAccess(iso: string | null | undefined) {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return null;
+  const parts = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  return parts.replace(", ", " às ");
+}

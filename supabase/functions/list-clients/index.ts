@@ -11,6 +11,19 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-account-id, x-session-token",
 };
 
+const RYKA_USAGE_LEVELS = ["em_uso", "atencao", "parada", "sem_uso"];
+const rykaHasAccess = (status: unknown) => status === "success" || status === "active";
+const rykaLastLogin = (response: unknown): string | null => {
+  const value = response && typeof response === "object" ? (response as Record<string, unknown>).last_login_at : null;
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+};
+/** Mesma regra de src/lib/ryka/clinicUsage.ts: até 14 dias em uso, 15 a 30 atenção, mais de 30 parada, nunca entrou sem uso. */
+function rykaUsageLevel(lastLoginAt: string | null, now = Date.now()) {
+  if (!lastLoginAt) return "sem_uso";
+  const days = Math.max(0, Math.floor((now - Date.parse(lastLoginAt)) / 86_400_000));
+  return days > 30 ? "parada" : days >= 15 ? "atencao" : "em_uso";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -118,6 +131,8 @@ Deno.serve(async (req) => {
     // "initial" | "current" | "any" — isola clientes sem faturamento preenchido
     // (nulo ou zero) para mutirão de preenchimento no CS.
     const revenueMissing = url.searchParams.get("revenue_missing") || "";
+    const rykaUsageParam = url.searchParams.get("ryka_usage") || "";
+    const rykaUsage = RYKA_USAGE_LEVELS.includes(rykaUsageParam) ? rykaUsageParam : "";
     // Filtro de período sobre a última atualização do cliente (recent_activity_at)
     const isoOrEmpty = (v: string | null) => {
       if (!v) return "";
@@ -404,9 +419,34 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Pre-filter pelo uso do Clínica Ryka (último acesso da liberação mais recente de cada cliente)
+    let rykaUsageClientIds: string[] | null = null;
+    if (rykaUsage) {
+      const latest = new Map<string, { status: unknown; ryka_response: unknown }>();
+      for (let from = 0; ; from += 1000) {
+        const { data: provs, error: provErr } = await supabase
+          .from("client_ryka_provisions")
+          .select("id, client_id, status, ryka_response")
+          .eq("account_id", accountId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, from + 999);
+        if (provErr) throw provErr;
+        (provs || []).forEach((r: any) => { if (!latest.has(r.client_id)) latest.set(r.client_id, r); });
+        if (!provs || provs.length < 1000) break;
+      }
+      rykaUsageClientIds = [...latest].filter(([, r]) => rykaHasAccess(r.status) && rykaUsageLevel(rykaLastLogin(r.ryka_response)) === rykaUsage).map(([id]) => id);
+      if (rykaUsageClientIds.length === 0) {
+        if (auth.method === "api_key" && auth.apiKeyId) {
+          await logApiKeyUsage(supabase, auth.apiKeyId, req, 200);
+        }
+        return emptyResponse();
+      }
+    }
+
     // Intersect all pre-filter ID sets to build a single .in() filter
     let preFilterIds: string[] | null = null;
-    const idSets = [vnpsFilterClientIds, productFilterClientIds, statusContractClientIds, linkedClientIds].filter(
+    const idSets = [vnpsFilterClientIds, productFilterClientIds, statusContractClientIds, linkedClientIds, rykaUsageClientIds].filter(
       (s): s is string[] => s !== null
     );
 
@@ -774,7 +814,7 @@ Deno.serve(async (req) => {
 
       supabase
         .from("client_ryka_provisions")
-        .select("client_id, status, created_at")
+        .select("client_id, status, created_at, ryka_response")
         .in("client_id", clientIds)
         .order("created_at", { ascending: false }),
 
@@ -839,12 +879,14 @@ Deno.serve(async (req) => {
 
     // Ryka: latest provision per client
     const rykaMap = new Map<string, string>();
+    const rykaLoginMap = new Map<string, string | null>();
     rykaResult.data?.forEach((r: any) => {
       if (!rykaMap.has(r.client_id)) {
         let s = "pending";
         if (r.status === "success" || r.status === "active") s = "active";
         else if (r.status === "error" || r.status === "failed") s = "error";
         rykaMap.set(r.client_id, s);
+        rykaLoginMap.set(r.client_id, s === "active" ? rykaLastLogin(r.ryka_response) : null);
       }
     });
 
@@ -902,6 +944,7 @@ Deno.serve(async (req) => {
         pending_forms: pendingFormsMap.get(client.id) || [],
         responsible_user: responsibleUser,
         ryka_status: rykaMap.get(client.id) || "none",
+        ryka_last_login_at: rykaLoginMap.get(client.id) ?? null,
         revenue_record: revenueRecordMap.get(client.id) || null,
         clinics_count: clinicsInfo.count,
         primary_clinic_name: clinicsInfo.primary,
