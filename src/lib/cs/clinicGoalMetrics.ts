@@ -32,6 +32,11 @@ export function clinicGoalProgress(revenue: number | null, goal: number | null) 
   return { percent: revenue / goal * 100, remaining: Math.max(0, goal - revenue), exceeded: Math.max(0, revenue - goal), reached: revenue >= goal };
 }
 
+/** True only when a newer Clínica Ryka delivery arrived after the one already on screen. */
+export function clinicGoalsChanged(seen: string | null | undefined, latest: string | null) {
+  return seen !== undefined && latest !== null && seen !== latest;
+}
+
 export function clinicContactMarker(month: string) {
   return `[meta-clinica:${month}]`;
 }

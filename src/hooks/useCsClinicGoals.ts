@@ -1,14 +1,26 @@
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
-import { clinicContactMarker, readClinicGoalDetails } from "@/lib/cs/clinicGoalMetrics";
+import { clinicContactMarker, clinicGoalsChanged, readClinicGoalDetails } from "@/lib/cs/clinicGoalMetrics";
 
 export function useCsClinicGoals(month: string, clientIds: string[]) {
   const { currentUser } = useCurrentUser();
   const accountId = currentUser?.account_id;
   const userId = currentUser?.id;
-  return useQuery({
+  // Leitura leve: só o horário do último dado recebido do Clínica Ryka no mês.
+  const latest = useQuery({
+    queryKey: ["cs-clinic-goals-latest", accountId, month],
+    enabled: !!accountId && !!userId,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("client_ryka_stats").select("updated_at").eq("account_id", accountId).eq("period_month", `${month}-01`).eq("source", "clinica_ryka").order("updated_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) throw error;
+      return data?.updated_at ?? null;
+    },
+  });
+  const query = useQuery({
     queryKey: ["cs-clinic-goals", accountId, userId, month, [...clientIds].sort().join(",")],
     enabled: !!accountId && !!userId,
     staleTime: Infinity,
@@ -32,4 +44,13 @@ export function useCsClinicGoals(month: string, clientIds: string[]) {
       };
     },
   });
+  const seen = useRef<{ month: string; at: string | null } | undefined>(undefined);
+  const { refetch } = query;
+  useEffect(() => {
+    if (latest.data === undefined) return;
+    const previous = seen.current?.month === month ? seen.current.at : undefined;
+    seen.current = { month, at: latest.data };
+    if (clinicGoalsChanged(previous, latest.data)) void refetch();
+  }, [latest.data, month, refetch]);
+  return query;
 }

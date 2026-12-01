@@ -3,7 +3,8 @@
 ## Metas e faturamento das clínicas no CS
 - [x] Área por competência com faturamento, meta, detalhes de matriz/filiais e filtros; dados ausentes distintos de zero, sem usar metas manuais como importadas.
 - [x] RoyZapp sobre a lista do CS, sem mensagem pronta; confirmação explícita de contato no histórico existente, por competência, e retorno preservando filtros. Conversas já existentes abrem pelo ID, sem pedir reabertura.
-- [ ] Importação automática e indicadores na ficha/painéis: bloqueados porque o `expose-clients-api` do Clínica Ryka não exporta metas, faturamento ou unidades financeiras. Contrato de integração e homologação necessários descritos em `.lovable/reviews/ryka-goals-integration.md`; requer alteração no projeto de origem, somente leitura neste chat.
+- [x] Clínica Ryka preparou o envio automático (241 clínicas simuladas, desligado até o Lucas autorizar). Entrada do ROY conferida: aceita pacientes e meta vazios; a lista de metas recarrega sozinha em até 1 minuto quando chega dado novo.
+- [ ] Ligar o envio no Clínica Ryka e conferir uma clínica com filial e uma sem filial na tela do ROY: aguarda o Lucas ligar lá. Indicadores na ficha/painéis ficam para depois da primeira carga.
 - [x] 9 testes passaram; carteira autenticada de 192 clientes, abertura de duas conversas e retorno à lista conferidos sem envios/gravações de teste. Visual 1440/390 sem overflow e compilação OK; não publicado.
 - [ ] Gravação e releitura do check numa conversa de teste e envio de áudio real: não executados para não contatar nem alterar clientes reais; confirmação/sucesso/falha validados por testes locais.
 

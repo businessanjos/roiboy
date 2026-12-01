@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clinicContactMarker, clinicContactUrl, clinicGoalProgress, readClinicGoalDetails } from "./clinicGoalMetrics";
+import { clinicContactMarker, clinicGoalsChanged, clinicContactUrl, clinicGoalProgress, readClinicGoalDetails } from "./clinicGoalMetrics";
 
 describe("metas de clínicas", () => {
   it("abre o telefone no RoyZapp CS sem mensagem pronta", () => {
@@ -30,5 +30,14 @@ describe("metas de clínicas", () => {
     expect(details.units).toHaveLength(2);
     expect(details.units[1].revenue).toBe(2000);
     expect(readClinicGoalDetails({ goal_brl: 10000 }).goal).toBeNull();
+  });
+});
+describe("clinicGoalsChanged", () => {
+  it("recarrega só quando chega um envio mais novo que o já exibido", () => {
+    expect(clinicGoalsChanged(undefined, "2026-12-01T13:00:00Z")).toBe(false);
+    expect(clinicGoalsChanged("2026-12-01T13:00:00Z", "2026-12-01T13:00:00Z")).toBe(false);
+    expect(clinicGoalsChanged(null, null)).toBe(false);
+    expect(clinicGoalsChanged(null, "2026-12-01T13:00:00Z")).toBe(true);
+    expect(clinicGoalsChanged("2026-12-01T13:00:00Z", "2026-12-01T13:02:00Z")).toBe(true);
   });
 });

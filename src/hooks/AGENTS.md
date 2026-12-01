@@ -9,3 +9,4 @@
 
 - RoyZapp media uploads retry transient storage failures through `withZappRetry` (src/lib/zappTransientErrors.ts) and treat "already exists" as success; WhatsApp send calls are not auto-retried, and errors shown to the team go through `friendlyZappError`. Why: a storage 504 must not surface raw "Unexpected token <" text, and retrying the send itself could deliver twice.
 - Win flows decide whether the operation briefing is required only through `dealSkipsBriefing` (src/lib/sales/renewalBriefing.ts: renewal rules or the manual `deals.is_portfolio` flag). Why: every win entry point must exempt the same deals.
+- Metas & faturamento (`useCsClinicGoals`) keeps the heavy read cached and polls only the newest `client_ryka_stats.updated_at` of the month each minute, reloading when it changes. Why: Clínica Ryka pushes server-side, so the list must follow without re-reading the portfolio.
