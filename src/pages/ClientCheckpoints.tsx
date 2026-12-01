@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CalendarCheck, CalendarDays, ChevronDown, Download, FileText, Loader2, MoreHorizontal, Plus, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { CalendarCheck, CalendarDays, ChevronDown, Download, FileText, Loader2, MoreHorizontal, Plus, RefreshCw, Search, SlidersHorizontal, Target, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -256,13 +256,26 @@ export default function ClientCheckpoints() {
 
   return (
     <div className="w-full min-w-0 space-y-4 px-4 py-4 sm:px-5 lg:px-6 lg:py-6">
-      <Select value={view === "goals" ? "goals" : "checkpoints"} onValueChange={setView}>
-        <SelectTrigger className="h-11 w-full sm:w-[340px]" aria-label="Área de acompanhamento"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="checkpoints">Checkpoints quinzenais</SelectItem>
-          <SelectItem value="goals">Metas & faturamento · Clínica Ryka</SelectItem>
-        </SelectContent>
-      </Select>
+      <div className="grid w-full grid-cols-2 gap-2 border-b border-border pb-4" role="group" aria-label="Área de acompanhamento">
+        <Button
+          variant={view !== "goals" ? "secondary" : "ghost"}
+          className="h-auto min-h-11 min-w-0 gap-2 whitespace-normal px-3 py-2 text-xs sm:text-sm"
+          aria-pressed={view !== "goals"}
+          onClick={() => setView("checkpoints")}
+        >
+          <CalendarCheck className="h-4 w-4 shrink-0" />
+          <span>Checkpoints quinzenais</span>
+        </Button>
+        <Button
+          variant={view === "goals" ? "secondary" : "ghost"}
+          className="h-auto min-h-11 min-w-0 gap-2 whitespace-normal px-3 py-2 text-xs sm:text-sm"
+          aria-pressed={view === "goals"}
+          onClick={() => setView("goals")}
+        >
+          <Target className="h-4 w-4 shrink-0" />
+          <span>Metas & faturamento</span>
+        </Button>
+      </div>
       {view === "goals" ? <CsClinicGoalsPanel clients={data} loading={isLoading} failed={!!error} /> : <>
       {/* Mobile: linha contextual (o cabeçalho do app já mostra "Checkpoints") */}
       <div className="flex items-center justify-between gap-3 md:hidden">
