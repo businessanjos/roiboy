@@ -1,6 +1,9 @@
 ## Ajustes de Assinaturas e modo TV
 - [x] Atualizar automaticamente a cada 10 minutos, sem indicação de tempo desde a última leitura; cache preservado e intervalo verificado em teste.
 - [x] Aplicar identidade visual ROY e separar ícones dos valores no modo TV; 14 testes passaram e tela autenticada conferida sem alterar dados reais.
+- [x] Modo TV em uma tela só (1920x1080, ajuste automático e `?zoom=`), valores que encolhem para caber, sem "×" nem rolagem; conferido em 5 tamanhos de tela.
+- [x] TV-3 (Central do Orgânico) e TV-7 (playlist de podcast) trocadas; chave de TV aceita em Assinaturas (servidor já atualizado).
+- [ ] TV-6 em Assinaturas: trocar o link depois de publicar o app (sem publicar, a TV cairia na tela de login).
 # Roadmap — Processos do CS
 
 ## Metas e faturamento das clínicas no CS

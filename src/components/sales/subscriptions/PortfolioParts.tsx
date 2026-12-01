@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { BarChart3, Table2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,6 +15,34 @@ export const INK = {
   receivable: "hsl(var(--info))",
   loss: "hsl(var(--destructive))",
 };
+
+/** Tamanho da letra que faz um texto de uma linha caber na largura disponível, sem passar do tamanho original. */
+export function fitFontPx(base: number, available: number, needed: number, min = 12) {
+  if (!(needed > 0) || !(available > 0) || needed <= available) return base;
+  return Math.max(min, Math.floor((base * available) / needed));
+}
+
+/** Valor em uma linha só que diminui a letra até caber inteiro no cartão (Modo TV). */
+function FitText({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current, box = el?.parentElement;
+    if (!el || !box) return;
+    const fit = () => {
+      el.style.fontSize = "";
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      const size = fitFontPx(base, box.clientWidth, el.offsetWidth);
+      if (size < base) el.style.fontSize = `${size}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(box);
+    (document as any).fonts?.ready?.then(fit).catch(() => {});
+    return () => { window.removeEventListener("resize", fit); ro?.disconnect(); };
+  }, [children]);
+  return <span ref={ref} className="inline-block whitespace-nowrap align-bottom" data-testid="fit-text">{children}</span>;
+}
 
 export function IndicatorCard({ label, value, description, icon: Icon, tone, tv, onClick, actionLabel }: {
   label: string; value: ReactNode; description?: string; icon: LucideIcon; tone?: "loss"; tv?: boolean;
@@ -37,8 +65,8 @@ export function IndicatorCard({ label, value, description, icon: Icon, tone, tv,
           </div>
         </div>
         <div className="min-w-0">
-          <p className={cn("mt-2 break-words font-bold tabular-nums leading-tight", tv ? "text-3xl 2xl:text-4xl" : "text-2xl sm:text-3xl", tone === "loss" ? "text-destructive" : "text-foreground")}>{value}</p>
-          {description && <p className={cn("mt-1 text-muted-foreground", tv ? "text-lg" : "text-xs")}>{description}</p>}
+          <p className={cn("mt-2 font-bold tabular-nums leading-tight", tv ? "overflow-hidden text-4xl" : "break-words text-2xl sm:text-3xl", tone === "loss" ? "text-destructive" : "text-foreground")}>{tv ? <FitText>{value}</FitText> : value}</p>
+          {description && <p className={cn("mt-1 text-muted-foreground", tv ? "truncate text-lg" : "text-xs")}>{description}</p>}
           {onClick && !tv && <p className="mt-1 text-xs font-medium text-primary">{actionLabel ?? "Ver detalhes"}</p>}
         </div>
       </CardContent>
@@ -65,7 +93,7 @@ export function ChartCard({ title, subtitle, chart, table, headline, footer, tv,
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className={cn("font-semibold", tv ? "text-2xl" : "text-sm")}>{title}</h3>
-            <p className={cn("text-muted-foreground", tv ? "text-base" : "text-xs")}>{subtitle}</p>
+            <p className={cn("text-muted-foreground", tv ? "truncate text-base" : "text-xs")}>{subtitle}</p>
           </div>
           {table && !tv && (
             <ToggleGroup type="single" size="sm" value={view} onValueChange={v => v && setView(v as "chart" | "table")} aria-label={`Ver ${title} como`}>

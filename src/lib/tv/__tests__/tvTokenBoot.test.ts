@@ -6,7 +6,8 @@ describe("chave de TV no navegador", () => {
     expect(proxiedUrl(`${B}/rest/v1/deals?select=id`)).toBe(`${B}/functions/v1/tv-proxy/rest/v1/deals?select=id`);
   });
   it("endereços de fora não passam pelo proxy", () => { expect(proxiedUrl("https://youtube.com/x")).toBeNull(); });
-  it("chave só vale em painel de Insights", () => {
+  it("chave só vale em painel de Insights e em Assinaturas", () => {
+    expect(readTvToken("/sales/subscriptions", "?tv=1&tv_token=abc")).toBe("abc");
     expect(readTvToken("/insights/05fe3fc0-139f-4de2-b46c-da526bcd022a", "?tv_token=abc")).toBe("abc");
     expect(readTvToken("/clients", "?tv_token=abc")).toBeNull();
   });

@@ -31,7 +31,7 @@ function ChartTip({ active, payload, label, rows, note }: {
   );
 }
 const tipProps = { wrapperStyle: { outline: "none", zIndex: 20 }, offset: 12, isAnimationActive: false } as const;
-const box = (tv?: boolean) => cn("w-full min-w-0", tv ? "h-full min-h-[140px]" : "h-56");
+const box = (tv?: boolean) => cn("w-full min-w-0", tv ? "h-full min-h-0" : "h-56");
 
 function Empty({ tv }: { tv?: boolean }) {
   return <div className={cn(box(tv), "flex items-center justify-center text-sm text-muted-foreground")}>Sem dados para mostrar ainda.</div>;

@@ -97,6 +97,8 @@ Deno.serve(async (req) => {
   if (path.startsWith("/rest/v1/rpc/")) ok = (m === "POST" || m === "GET" || m === "HEAD") && await rpcAllowed(path.slice(13));
   else if (path.startsWith("/rest/v1/")) ok = m === "GET" || m === "HEAD";
   else if (path.startsWith("/storage/v1/object/")) ok = m === "GET" || m === "HEAD";
+  // Assinaturas na TV: única função liberada; só lê o RykaPay e renova a leitura guardada do painel.
+  else if (path === "/functions/v1/rykapay-portfolio") ok = m === "POST";
   if (!ok) return json({ error: "tv_read_only", message: "Modo TV: somente leitura" }, 403);
 
   const h = new Headers();

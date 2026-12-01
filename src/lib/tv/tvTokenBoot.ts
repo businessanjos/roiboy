@@ -1,5 +1,5 @@
 /**
- * TV key boot (?tv_token on /insights/<id>, no saved session): routes every backend call through the
+ * TV key boot (?tv_token on /insights/<id> or /sales/subscriptions, no saved session): routes every backend call through the
  * read-only `tv-proxy` and seeds a placeholder session for the dedicated TV account, so the normal
  * Insights screen renders unchanged. The real session token stays on the server.
  */
@@ -15,7 +15,7 @@ export type TvBootResult = "off" | "ok" | "invalid" | "no_access" | "error";
 
 export function readTvToken(pathname: string, search: string): string | null {
   const fromUrl = new URLSearchParams(search).get("tv_token");
-  if (fromUrl && /^\/insights\/[0-9a-f-]{36}$/i.test(pathname)) return fromUrl;
+  if (fromUrl && /^\/(insights\/[0-9a-f-]{36}|sales\/subscriptions)\/?$/i.test(pathname)) return fromUrl;
   return null;
 }
 

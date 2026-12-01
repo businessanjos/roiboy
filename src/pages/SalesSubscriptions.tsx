@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { parseUrlView } from "@/lib/insights/urlState";
 import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, CalendarDays, CheckCircle2, Loader2, Lock, MonitorPlay, Package, RefreshCw, Repeat, TrendingUp, X, XCircle } from "lucide-react";
 import { usePayPortfolio, useCanSeePayPortfolio } from "@/hooks/usePayPortfolio";
@@ -26,6 +27,17 @@ export default function SalesSubscriptions() {
   const [periodKey, setPeriodKey] = useState<PeriodKey>("12m");
   const [openDealId, setOpenDealId] = useState<string | null>(null);
   const [activeOpen, setActiveOpen] = useState(false);
+  const [pointer, setPointer] = useState(false);
+  // Modo TV: desenhado para 1920x1080 e ajustado sozinho ao tamanho real da tela; ?zoom=75 aplica por cima.
+  const [fit, setFit] = useState(1);
+  useEffect(() => {
+    if (!tv) return;
+    const measure = () => setFit(Math.min(window.innerWidth / 1920, window.innerHeight / 1080) || 1);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [tv]);
+  const tvZoom = Math.round(fit * (parseUrlView(params.toString()).zoom ?? 100) * 10) / 1000;
   const access = useCanSeePayPortfolio();
   const query = usePayPortfolio(access.data === true);
   const today = payDay(new Date().toISOString()) as string;
@@ -38,7 +50,13 @@ export default function SalesSubscriptions() {
     if (!tv) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setTv(false); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Sem barra de rolagem atrás do painel; o "×" só aparece enquanto alguém mexe o mouse (na TV, nunca).
+    const root = document.documentElement, prev = root.style.overflow;
+    root.style.overflow = "hidden";
+    let timer: number | undefined;
+    const onMove = () => { setPointer(true); window.clearTimeout(timer); timer = window.setTimeout(() => setPointer(false), 3000); };
+    window.addEventListener("mousemove", onMove);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("mousemove", onMove); window.clearTimeout(timer); root.style.overflow = prev; setPointer(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tv]);
 
@@ -73,12 +91,12 @@ export default function SalesSubscriptions() {
 
   if (tv) {
     return (
-      <div className="fixed inset-0 z-[200] flex flex-col gap-4 overflow-auto bg-background p-4 xl:overflow-hidden xl:p-6" data-testid="subscriptions-tv">
-        <div className="flex items-center justify-between gap-4">
+      <div className="fixed inset-0 z-[200] flex flex-col gap-4 overflow-hidden bg-background p-6" style={tvZoom !== 1 ? ({ zoom: tvZoom } as React.CSSProperties) : undefined} data-testid="subscriptions-tv">
+        <div className="flex shrink-0 items-center justify-between gap-4">
           <h1 className="text-2xl font-semibold">Assinaturas <span className="font-normal text-muted-foreground">· Clínica Ryka</span></h1>
           <div className="flex items-center gap-3 text-base text-muted-foreground">
             {query.isFetching && <Loader2 className="h-4 w-4 animate-spin" />}
-            <Button variant="ghost" size="icon" className="h-11 w-11 opacity-40 hover:opacity-100" onClick={() => setTv(false)} aria-label="Sair do Modo TV"><X className="h-5 w-5" /></Button>
+            {pointer && <Button variant="ghost" size="icon" className="-my-2 h-11 w-11 opacity-60 hover:opacity-100" onClick={() => setTv(false)} aria-label="Sair do Modo TV"><X className="h-5 w-5" /></Button>}
           </div>
         </div>
         {!metrics ? (
@@ -88,17 +106,17 @@ export default function SalesSubscriptions() {
         ) : (
           <>
             {notices}
-            <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <div className="grid shrink-0 grid-cols-4 gap-4">
               <IndicatorCard tv label="MRR Consolidado" value={formatBRL(metrics.mrrCents)} description="Anual + mensal" icon={Repeat} />
               <IndicatorCard tv label="Clínicas Ativas" value={metrics.activeClinics} icon={CheckCircle2} />
               <IndicatorCard tv label="ARR · Anuais" value={formatBRL(metrics.annual.arrCents)} description="Valor anual dos contratos" icon={TrendingUp} />
               <IndicatorCard tv label="MRR · Mensais" value={formatBRL(metrics.monthly.mrrCents)} description="Assinaturas mensais" icon={CalendarDays} />
             </div>
-            <div className="grid min-h-[340px] shrink-0 grid-cols-1 gap-4 md:grid-cols-2 xl:min-h-0 xl:flex-1">
+            <div className="grid min-h-0 flex-1 basis-0 grid-cols-2 gap-4">
               <ChartCard tv title="Evolução de receita (MRR)" subtitle="Soma das mensalidades das clínicas ativas em cada competência" chart={<MrrChart tv data={metrics.mrrSeries} />} />
               <ChartCard tv title="Clínicas ativas" subtitle="Novas ativações por mês" headline={metrics.activeClinics} chart={<CountBars tv data={metrics.activations} />} />
             </div>
-            <ChartCard tv className="min-h-[300px] shrink-0 xl:min-h-0 xl:flex-1" title="Fluxo de caixa por competência"
+            <ChartCard tv className="min-h-0 flex-1 basis-0" title="Fluxo de caixa por competência"
               subtitle={`Realizado e projeção das parcelas já contratadas · previsto a partir de ${monthLongLabel(metrics.projectionFrom)}`}
               headline={<CashflowLegend tv />} chart={<CashflowChart tv data={metrics.cashflow} />} />
           </>

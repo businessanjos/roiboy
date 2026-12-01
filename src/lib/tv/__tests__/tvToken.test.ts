@@ -8,6 +8,10 @@ describe("chave de TV no link entregue", () => {
     const u = new URL(withTvToken(toAnnualUrl(ins)!, "abc")!);
     expect(u.searchParams.get("periodo")).toBe("este_ano"); expect(u.searchParams.get("tv_token")).toBe("abc");
   });
+  it("página de Assinaturas do Roy recebe a chave", () => {
+    expect(withTvToken("https://iamroy.app/sales/subscriptions?tv=1", "abc")).toBe("https://iamroy.app/sales/subscriptions?tv=1&tv_token=abc");
+    expect(withTvToken("https://iamroy.app/sales/pipeline", "abc")).toBe("https://iamroy.app/sales/pipeline");
+  });
   it("sem chave, link igual", () => { expect(withTvToken(ins, null)).toBe(ins); });
   it("YouTube, imagem, descanso e outras páginas saem como estão", () => {
     for (const x of ["https://www.youtube.com/playlist?list=1", "https://eternum-luxe-hub.lovable.app/outra?periodo=mes", "https://iamroy.app/tv-imagem.html?src=x", "https://iamroy.app/tv-descanso.html"]) expect(withTvToken(x, "abc")).toBe(x);
