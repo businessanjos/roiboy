@@ -81,6 +81,7 @@ import { WonToOnboardingCard } from "@/components/dashboard/WonToOnboardingCard"
 import { StatusMetricCard } from "@/components/dashboard/StatusMetricCard";
 import { ClientsRevenueTotalCard } from "@/components/dashboard/ClientsRevenueTotalCard";
 import { useClientClinicUsage } from "@/hooks/useClientClinicUsage";
+import { ClinicUsageRevenueCard } from "@/components/dashboard/ClinicUsageRevenueCard";
 import { CLINIC_USAGE_FILTERS, matchesClinicUsageFilter, type ClinicUsageFilter } from "@/lib/ryka/clinicUsage";
 import { EditableGoal } from "@/components/dashboard/EditableGoal";
 import { DashboardMapTab } from "@/components/dashboard/DashboardMapTab";
@@ -1376,6 +1377,15 @@ export default function Dashboard() {
                 ? undefined
                 : productGroups.find((p) => p.id === gestaoProductFilter)?.name
             }
+            periodFilter={gestaoPeriodFilter}
+            customRange={gestaoCustomDateRange}
+          />
+
+          {/* Uso do Clínica Ryka × faturamento */}
+          <ClinicUsageRevenueCard
+            accountId={currentUser?.account_id}
+            clients={gestaoFilteredClients as any}
+            usageById={usageById}
             periodFilter={gestaoPeriodFilter}
             customRange={gestaoCustomDateRange}
           />

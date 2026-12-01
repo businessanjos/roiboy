@@ -37,7 +37,7 @@ const monthLabel = (m: string) => {
   return `${names[Number(mm) - 1]}/${y.slice(2)}`;
 };
 
-function periodBounds(periodFilter: string, customRange?: DateRange): { from: string; to: string; label: string } {
+export function periodBounds(periodFilter: string, customRange?: DateRange): { from: string; to: string; label: string } {
   const now = new Date();
   const to = monthKey(now);
   switch (periodFilter) {
