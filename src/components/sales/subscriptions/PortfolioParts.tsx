@@ -89,12 +89,13 @@ export function ChartCard({ title, subtitle, chart, table, headline, footer, tv,
   const [view, setView] = useState<"chart" | "table">("chart");
   return (
     <Card className={cn("flex min-w-0 flex-col", className)}>
-      <CardContent className={cn("flex min-h-0 flex-1 flex-col", tv ? "p-6" : "p-5")}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className={cn("font-semibold", tv ? "text-2xl" : "text-sm")}>{title}</h3>
-            <p className={cn("text-muted-foreground", tv ? "truncate text-base" : "text-xs")}>{subtitle}</p>
+      <CardContent className={cn("flex min-h-0 flex-1 flex-col", tv ? "px-5 py-4" : "p-5")}>
+        <div className={cn("flex justify-between gap-3", tv ? "items-center" : "items-start")}>
+          <div className={cn("min-w-0", tv && "flex items-baseline gap-3")}>
+            <h3 className={cn("font-semibold", tv ? "shrink-0 text-xl" : "text-sm")}>{title}</h3>
+            <p className={cn("text-muted-foreground", tv ? "min-w-0 truncate text-base" : "text-xs")}>{subtitle}</p>
           </div>
+          {tv && headline && <div className="shrink-0 text-3xl font-bold leading-none tabular-nums">{headline}</div>}
           {table && !tv && (
             <ToggleGroup type="single" size="sm" value={view} onValueChange={v => v && setView(v as "chart" | "table")} aria-label={`Ver ${title} como`}>
               <ToggleGroupItem value="chart" aria-label="Gráfico" className="h-8 w-8 p-0"><BarChart3 className="h-4 w-4" strokeWidth={1.5} /></ToggleGroupItem>
@@ -102,8 +103,8 @@ export function ChartCard({ title, subtitle, chart, table, headline, footer, tv,
             </ToggleGroup>
           )}
         </div>
-        {headline && <div className={cn("mt-2 font-bold tabular-nums", tv ? "text-4xl" : "text-2xl")}>{headline}</div>}
-        <div className="mt-3 min-h-0 min-w-0 flex-1">
+        {headline && !tv && <div className="mt-2 text-2xl font-bold tabular-nums">{headline}</div>}
+        <div className={cn("min-h-0 min-w-0 flex-1", tv ? "mt-2" : "mt-3")}>
           {view === "table" && table && !tv ? <div className="max-h-72 overflow-auto">{table}</div> : chart}
         </div>
         {footer && <div className="mt-3">{footer}</div>}

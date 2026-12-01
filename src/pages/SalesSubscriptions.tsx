@@ -10,7 +10,7 @@ import { ActiveClinicsDialog } from "@/components/sales/subscriptions/ActiveClin
 import { DealSheetById } from "@/components/sales/DealSheetById";
 import { PayLinkRequestsPanel } from "@/pages/PayLinkRequests";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CashflowChart, CashflowLegend, CountBars, HealthDonut, MrrChart, RankingBars } from "@/components/sales/subscriptions/PortfolioCharts";
+import { CashflowChart, CashflowLegend, CountBars, HealthDonut, MrrChart, RankingBars, trimLeadingEmpty } from "@/components/sales/subscriptions/PortfolioCharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -112,13 +112,28 @@ export default function SalesSubscriptions() {
               <IndicatorCard tv label="ARR · Anuais" value={formatBRL(metrics.annual.arrCents)} description="Valor anual dos contratos" icon={TrendingUp} />
               <IndicatorCard tv label="MRR · Mensais" value={formatBRL(metrics.monthly.mrrCents)} description="Assinaturas mensais" icon={CalendarDays} />
             </div>
+            <div className="grid min-h-0 flex-[1.3] basis-0 grid-cols-2 gap-4">
+              <ChartCard tv title="Evolução de receita (MRR)" subtitle="Soma das mensalidades das clínicas ativas em cada competência"
+                chart={<MrrChart tv data={trimLeadingEmpty(metrics.mrrSeries, r => r.mrrCents <= 0, 1)} />} />
+              <ChartCard tv title="Clínicas ativas" subtitle="Novas ativações por mês" headline={metrics.activeClinics}
+                chart={<CountBars tv data={trimLeadingEmpty(metrics.activations, r => r.count <= 0)} />} />
+            </div>
             <div className="grid min-h-0 flex-1 basis-0 grid-cols-2 gap-4">
-              <ChartCard tv title="Evolução de receita (MRR)" subtitle="Soma das mensalidades das clínicas ativas em cada competência" chart={<MrrChart tv data={metrics.mrrSeries} />} />
-              <ChartCard tv title="Clínicas ativas" subtitle="Novas ativações por mês" headline={metrics.activeClinics} chart={<CountBars tv data={metrics.activations} />} />
+              <ChartCard tv title="Ranking de membros" subtitle="Receita gerada no período e clínicas ativas de cada um" chart={<RankingBars tv data={metrics.ranking} />} />
+              <ChartCard tv title="Saúde da carteira" subtitle="Adimplência da carteira ativa"
+                chart={
+                  <div className="flex h-full items-center gap-10">
+                    <HealthDonut tv rate={metrics.health.rate} />
+                    <dl className="flex min-w-0 flex-1 items-center gap-12">
+                      <div><dt className="text-base text-muted-foreground">Clínicas adimplentes</dt><dd className="text-3xl font-bold tabular-nums">{metrics.health.upToDate} de {metrics.health.activeClinics}</dd></div>
+                      <div><dt className="text-base text-muted-foreground">Em atraso</dt><dd className="text-3xl font-bold tabular-nums">{metrics.cancellations.atRisk}</dd></div>
+                    </dl>
+                  </div>
+                } />
             </div>
             <ChartCard tv className="min-h-0 flex-1 basis-0" title="Fluxo de caixa por competência"
               subtitle={`Realizado e projeção das parcelas já contratadas · previsto a partir de ${monthLongLabel(metrics.projectionFrom)}`}
-              headline={<CashflowLegend tv />} chart={<CashflowChart tv data={metrics.cashflow} />} />
+              headline={<CashflowLegend tv />} chart={<CashflowChart tv data={trimLeadingEmpty(metrics.cashflow, r => r.receivedCents <= 0 && r.receivableCents <= 0)} />} />
           </>
         )}
       </div>

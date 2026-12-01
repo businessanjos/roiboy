@@ -90,7 +90,7 @@ export function CountBars({ data, tone, tv }: { data: { month: string; count: nu
 
 export function CashflowLegend({ tv }: { tv?: boolean }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground", tv ? "text-base" : "text-xs")}>
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 font-normal text-muted-foreground", tv ? "text-base" : "text-xs")}>
       <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-success" /> Recebido</span>
       <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-info" /> A receber</span>
     </div>
@@ -124,21 +124,31 @@ export function CashflowChart({ data, tv }: { data: PortfolioMetrics["cashflow"]
   );
 }
 
-export function RankingBars({ data }: { data: PortfolioMetrics["ranking"] }) {
+/** Modo TV: tira os meses vazios do começo do gráfico; `keep` preserva meses antes do primeiro com valor. */
+export function trimLeadingEmpty<T>(rows: T[], isEmpty: (row: T) => boolean, keep = 0): T[] {
+  const first = rows.findIndex(row => !isEmpty(row));
+  return first <= 0 ? rows : rows.slice(Math.max(0, first - keep));
+}
+
+export function RankingBars({ data, tv }: { data: PortfolioMetrics["ranking"]; tv?: boolean }) {
   const max = Math.max(...data.map(d => d.receivedCents), 0);
-  if (!data.length) return <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">Sem vendas pagas no RykaPay ainda.</div>;
+  if (!data.length) return <div className={cn("flex items-center justify-center text-muted-foreground", tv ? "h-full text-lg" : "h-40 text-sm")}>Sem vendas pagas no RykaPay ainda.</div>;
   return (
-    <ol className="divide-y" data-testid="ranking-rows">
+    <ol
+      className={tv ? "grid h-full grid-flow-col content-center gap-x-10" : "divide-y"}
+      style={tv ? { gridTemplateRows: `repeat(${Math.min(data.length, 4)}, minmax(0, auto))`, gridAutoColumns: "minmax(0, 1fr)" } : undefined}
+      data-testid="ranking-rows"
+    >
       {data.map((row, index) => (
-        <li key={row.seller} className="flex items-center gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
-          <span className="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
-          <span className="min-w-0 flex-1 break-words font-medium leading-tight sm:w-36 sm:flex-none sm:truncate" title={row.seller}>{row.seller}</span>
-          <span className="hidden h-2 min-w-0 flex-1 rounded-full bg-muted sm:block">
+        <li key={row.seller} className={cn("flex items-center gap-3", tv ? "min-w-0 py-1 text-lg" : "py-2.5 text-sm first:pt-0 last:pb-0")}>
+          <span className={cn("w-5 shrink-0 text-right tabular-nums text-muted-foreground", tv ? "text-base" : "text-xs")}>{index + 1}</span>
+          <span className={cn("min-w-0 font-medium leading-tight", tv ? "w-48 shrink truncate" : "flex-1 break-words sm:w-36 sm:flex-none sm:truncate")} title={row.seller}>{row.seller}</span>
+          <span className={cn("min-w-0 flex-1 rounded-full bg-muted", tv ? "block h-2.5" : "hidden h-2 sm:block")}>
             <span className="block h-full rounded-full bg-foreground/80" style={{ width: max ? `${Math.max(2, (row.receivedCents / max) * 100)}%` : "0%" }} />
           </span>
-          <span className="shrink-0 text-right font-semibold tabular-nums sm:w-28">{formatBRL(row.receivedCents)}</span>
+          <span className={cn("shrink-0 text-right font-semibold tabular-nums", !tv && "sm:w-28")}>{formatBRL(row.receivedCents)}</span>
           <span
-            className="w-[4.75rem] shrink-0 rounded-full bg-muted px-2 py-0.5 text-center text-xs tabular-nums text-muted-foreground"
+            className={cn("shrink-0 rounded-full bg-muted px-2 py-0.5 text-center tabular-nums text-muted-foreground", tv ? "w-24 text-sm" : "w-[4.75rem] text-xs")}
             title={`${row.activeClinics} ${row.activeClinics === 1 ? "clínica ativa" : "clínicas ativas"}`}
           >
             {row.activeClinics} {row.activeClinics === 1 ? "ativa" : "ativas"}
@@ -149,10 +159,10 @@ export function RankingBars({ data }: { data: PortfolioMetrics["ranking"] }) {
   );
 }
 
-export function HealthDonut({ rate }: { rate: number | null }) {
+export function HealthDonut({ rate, tv }: { rate: number | null; tv?: boolean }) {
   const value = rate ?? 0;
   return (
-    <div className="relative h-40 w-40 shrink-0">
+    <div className={cn("relative shrink-0", tv ? "aspect-square h-full" : "h-40 w-40")}>
       <ResponsiveContainer width="100%" height="100%">
         <PieChart>
           <Pie data={[{ v: value }, { v: 100 - value }]} dataKey="v" innerRadius="72%" outerRadius="100%" startAngle={90} endAngle={-270} stroke="none" isAnimationActive={false}>
