@@ -42,6 +42,7 @@ import { usePagedList } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
 import { ClientCheckinDialog } from "@/components/client/ClientCheckinDialog";
 import { ClientCheckinsReportDialog } from "@/components/client/ClientCheckinsReportDialog";
+import { CsClinicGoalsPanel } from "@/components/client/CsClinicGoalsPanel";
 import {
   CHECKIN_CHANNELS,
   CHECKPOINT_STATUS_LABELS,
@@ -70,6 +71,7 @@ function daysSince(iso: string | null | undefined) {
 
 export default function ClientCheckpoints() {
   const { data = [], isLoading, error, refetch } = useCheckpointsPanel();
+  const [view, setView] = usePersistedFilter<string>("checkpoints", "view", "checkpoints");
   const [details, setDetails] = useState<{ id: string; name: string } | null>(null);
   const [search, setSearch] = usePersistedFilter<string>("checkpoints", "search", "");
   const [filter, setFilter] = usePersistedFilter<FilterKey>("checkpoints", "status", "todos");
@@ -251,6 +253,14 @@ export default function ClientCheckpoints() {
 
   return (
     <div className="w-full min-w-0 space-y-4 px-4 py-4 sm:px-5 lg:px-6 lg:py-6">
+      <Select value={view === "goals" ? "goals" : "checkpoints"} onValueChange={setView}>
+        <SelectTrigger className="h-11 w-full sm:w-[340px]" aria-label="Área de acompanhamento"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="checkpoints">Checkpoints quinzenais</SelectItem>
+          <SelectItem value="goals">Metas & faturamento · Clínica Ryka</SelectItem>
+        </SelectContent>
+      </Select>
+      {view === "goals" ? <CsClinicGoalsPanel clients={data} loading={isLoading} failed={!!error} /> : <>
       {/* Mobile: linha contextual (o cabeçalho do app já mostra "Checkpoints") */}
       <div className="flex items-center justify-between gap-3 md:hidden">
         <div className="min-w-0">
@@ -653,7 +663,7 @@ export default function ClientCheckpoints() {
           defaultChannel={channel}
         />
       )}
-
+      </>}
     </div>
   );
 }
