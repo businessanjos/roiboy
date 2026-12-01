@@ -5,9 +5,10 @@ import { CsClinicGoalsPanel } from "./CsClinicGoalsPanel";
 
 const add = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ checks: [] as unknown[] }));
-const stat = (revenue: number, goal: number) => ({ revenue, goal, units: [], updatedAt: "2026-12-01T12:00:00Z" });
+const unit = (id: string, name: string) => ({ id, name, revenue: 50, goal: 500 });
+const stat = (revenue: number, goal: number, units: unknown[] = []) => ({ revenue, goal, units, updatedAt: "2026-12-01T12:00:00Z" });
 vi.mock("@/hooks/useCsClinicGoals", () => ({
-  useCsClinicGoals: () => ({ isLoading: false, isFetching: false, isError: false, refetch: vi.fn(), data: { stats: new Map([["longe", stat(100, 1000)], ["perto", stat(960, 1000)], ["bateu", stat(1200, 1000)]]), phones: new Map(), photos: new Map(), conversations: new Map() } }),
+  useCsClinicGoals: () => ({ isLoading: false, isFetching: false, isError: false, refetch: vi.fn(), data: { stats: new Map([["longe", stat(100, 1000, [unit("m", "Matriz Longe"), unit("f", "Filial Longe")])], ["perto", stat(960, 1000, [unit("u", "Unidade única")])], ["bateu", stat(1200, 1000)]]), phones: new Map(), photos: new Map(), conversations: new Map() } }),
   useCsClinicGoalChecks: () => ({ data: state.checks }),
   useCsClinicGoalCheckActions: () => ({ add: { mutateAsync: add }, undo: { mutate: vi.fn() }, refresh: vi.fn() }),
 }));
@@ -35,6 +36,19 @@ describe("lista de metas do CS", () => {
     expect(names()).toEqual(["Clínica Bateu"]);
     fireEvent.click(bands.getByRole("button", { name: /Falta até 5%/ }));
     expect(names()).toEqual(["Clínica Perto"]);
+  });
+  it("só conta e abre filiais de quem tem filial de fato", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Ver filiais de Clínica Perto" })).toBeNull();
+    expect(screen.queryByText("Unidade única")).toBeNull();
+    expect(screen.getAllByText(/filia(l|is)$/).map(el => el.textContent)).toEqual(["· 1 filial"]);
+    const open = screen.getByRole("button", { name: "Ver filiais de Clínica Longe" });
+    expect(screen.queryByText("Filial Longe")).toBeNull();
+    fireEvent.click(open);
+    expect(screen.getByText("Matriz Longe")).toBeTruthy();
+    expect(screen.getByText("Filial Longe")).toBeTruthy();
+    fireEvent.click(open);
+    expect(screen.queryByText("Filial Longe")).toBeNull();
   });
   it("dá o check direto na linha, sem abrir o RoyZapp", async () => {
     add.mockResolvedValue({ id: "c1", clientId: "perto", month: "2026-12", at: "2026-12-01T14:02:00Z", userId: "u", userName: "TESTE QA", viaRoyZapp: false });

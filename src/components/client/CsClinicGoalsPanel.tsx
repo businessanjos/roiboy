@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Check, ChevronDown, History, Loader2, Maximize2, MessageCircle, Minimize2, RefreshCw, Search, Settings, Target, Trophy } from "lucide-react";
+import { Check, History, Loader2, Maximize2, MessageCircle, Minimize2, RefreshCw, Search, Settings, Target, Trophy } from "lucide-react";
 import { format, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
@@ -189,12 +189,13 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
               <Link className="block truncate text-sm font-medium hover:underline" to={`/clients/${row.client_id}?from=checkpoints`}>{row.full_name}</Link>
               <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                 <span className="truncate">{row.consultant_name || "Sem consultor"}</span>
-                {units.length > 1 && <button type="button" aria-expanded={openUnits.has(row.client_id)} onClick={() => toggleUnits(row.client_id)} className="inline-flex shrink-0 items-center gap-0.5 hover:text-foreground">· {units.length} unidades<ChevronDown className={cn("h-3 w-3 transition-transform", openUnits.has(row.client_id) && "rotate-180")} /></button>}
+                {units.length > 1 && <span className="shrink-0">· {units.length - 1} {units.length === 2 ? "filial" : "filiais"}</span>}
               </p>
             </div>
             <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} /></div>
             <div className="col-start-3 row-start-1 flex items-center gap-1 md:col-start-4">
               {last && <span className="hidden max-w-[170px] truncate text-[11px] text-muted-foreground xl:block">{last.userName.split(" ")[0]} · {format(new Date(last.at), "dd/MM HH:mm")}</span>}
+              {units.length > 1 && <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Ver filiais de ${row.full_name}`} aria-expanded={openUnits.has(row.client_id)} onClick={() => toggleUnits(row.client_id)}>{openUnits.has(row.client_id) ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</Button>}
               {row.checks.length > 0 && <CheckHistory name={row.full_name} checks={row.checks} />}
               <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Abrir conversa com ${row.full_name}`} disabled={!query.data?.phones.get(row.client_id)} onClick={() => openContact(row)}><MessageCircle className="h-4 w-4" /></Button>
               <Button variant="outline" size="icon" aria-label={last ? `Check dado em ${row.full_name}` : `Dar check em ${row.full_name}`} aria-pressed={!!last} disabled={busy.has(row.client_id)} onClick={() => giveCheck(row)} className={cn("h-9 w-9", last && "border-success bg-success text-success-foreground hover:bg-success hover:text-success-foreground")}>{busy.has(row.client_id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}</Button>
