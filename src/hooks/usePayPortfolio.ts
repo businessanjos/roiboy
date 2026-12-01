@@ -19,7 +19,7 @@ export function useCanSeePayPortfolio() {
   });
 }
 
-const REFRESH_MS = 15 * 60 * 1000;
+const REFRESH_MS = 10 * 60 * 1000;
 
 const generatedMs = (data: PayPortfolio | null | undefined) => {
   const at = data ? Date.parse(data.generatedAt) : NaN;
@@ -29,9 +29,9 @@ const generatedMs = (data: PayPortfolio | null | undefined) => {
 /**
  * Carteira do Clínica Ryka lida no RykaPay. A leitura é pesada, então a tela nunca espera por ela:
  * abre com a última leitura guardada (no navegador e no servidor, compartilhada por quem tem o mesmo alcance)
- * e só relê o RykaPay por trás quando essa leitura tem mais de 15 min, ou no botão Atualizar.
+ * e relê o RykaPay por trás a cada 10 min, ou no botão Atualizar.
  */
-export function usePayPortfolio(active: boolean, autoRefresh: boolean) {
+export function usePayPortfolio(active: boolean) {
   const { currentUser } = useCurrentUser();
   const qc = useQueryClient();
   const userId = currentUser?.id as string | undefined;
@@ -86,8 +86,8 @@ export function usePayPortfolio(active: boolean, autoRefresh: boolean) {
     },
     staleTime: REFRESH_MS,
     gcTime: 60 * 60 * 1000,
-    refetchInterval: autoRefresh ? REFRESH_MS : false,
-    refetchIntervalInBackground: autoRefresh,
+    refetchInterval: REFRESH_MS,
+    refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
     retry: false,
   });

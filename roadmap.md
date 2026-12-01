@@ -1,3 +1,6 @@
+## Ajustes de Assinaturas e modo TV
+- [x] Atualizar automaticamente a cada 10 minutos, sem indicação de tempo desde a última leitura; cache preservado e intervalo verificado em teste.
+- [x] Aplicar identidade visual ROY e separar ícones dos valores no modo TV; 14 testes passaram e tela autenticada conferida sem alterar dados reais.
 # Roadmap — Processos do CS
 
 ## Metas e faturamento das clínicas no CS

@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
 import { AlertTriangle, CalendarDays, CheckCircle2, Loader2, Lock, MonitorPlay, Package, RefreshCw, Repeat, TrendingUp, X, XCircle } from "lucide-react";
 import { usePayPortfolio, useCanSeePayPortfolio } from "@/hooks/usePayPortfolio";
 import { PERIOD_LABELS, formatBRL, formatPercent, monthLabel, monthLongLabel, payDay, periodFor, portfolioMetrics, unmatchedClinics, type PeriodKey } from "@/lib/sales/payPortfolio";
@@ -29,7 +27,7 @@ export default function SalesSubscriptions() {
   const [openDealId, setOpenDealId] = useState<string | null>(null);
   const [activeOpen, setActiveOpen] = useState(false);
   const access = useCanSeePayPortfolio();
-  const query = usePayPortfolio(access.data === true, tv);
+  const query = usePayPortfolio(access.data === true);
   const today = payDay(new Date().toISOString()) as string;
   const metrics = useMemo(
     () => (query.data ? portfolioMetrics(query.data, today, periodFor(periodKey, today)) : null),
@@ -45,7 +43,6 @@ export default function SalesSubscriptions() {
   }, [tv]);
 
   const unmatched = useMemo(() => unmatchedClinics(query.data?.clinics ?? []), [query.data]);
-  const updated = query.data ? `Atualizado ${formatDistanceToNow(new Date(query.data.generatedAt), { addSuffix: true, locale: ptBR })}` : null;
   const notices = query.data && metrics ? (
     <>
       {query.data.partial && (
@@ -57,7 +54,7 @@ export default function SalesSubscriptions() {
       {query.isError && (
         <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
-          Não deu para atualizar agora. Mostrando a última leitura ({updated?.toLowerCase()}).
+          Não deu para atualizar agora. Mostrando a última leitura disponível.
         </p>
       )}
     </>
@@ -76,12 +73,11 @@ export default function SalesSubscriptions() {
 
   if (tv) {
     return (
-      <div className="fixed inset-0 z-[200] flex flex-col gap-4 overflow-hidden bg-background p-6" data-testid="subscriptions-tv">
+      <div className="fixed inset-0 z-[200] flex flex-col gap-4 overflow-auto bg-background p-4 xl:overflow-hidden xl:p-6" data-testid="subscriptions-tv">
         <div className="flex items-center justify-between gap-4">
           <h1 className="text-2xl font-semibold">Assinaturas <span className="font-normal text-muted-foreground">· Clínica Ryka</span></h1>
           <div className="flex items-center gap-3 text-base text-muted-foreground">
             {query.isFetching && <Loader2 className="h-4 w-4 animate-spin" />}
-            {updated}
             <Button variant="ghost" size="icon" className="h-11 w-11 opacity-40 hover:opacity-100" onClick={() => setTv(false)} aria-label="Sair do Modo TV"><X className="h-5 w-5" /></Button>
           </div>
         </div>
@@ -92,17 +88,17 @@ export default function SalesSubscriptions() {
         ) : (
           <>
             {notices}
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
               <IndicatorCard tv label="MRR Consolidado" value={formatBRL(metrics.mrrCents)} description="Anual + mensal" icon={Repeat} />
               <IndicatorCard tv label="Clínicas Ativas" value={metrics.activeClinics} icon={CheckCircle2} />
               <IndicatorCard tv label="ARR · Anuais" value={formatBRL(metrics.annual.arrCents)} description="Valor anual dos contratos" icon={TrendingUp} />
               <IndicatorCard tv label="MRR · Mensais" value={formatBRL(metrics.monthly.mrrCents)} description="Assinaturas mensais" icon={CalendarDays} />
             </div>
-            <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
+            <div className="grid min-h-[340px] shrink-0 grid-cols-1 gap-4 md:grid-cols-2 xl:min-h-0 xl:flex-1">
               <ChartCard tv title="Evolução de receita (MRR)" subtitle="Soma das mensalidades das clínicas ativas em cada competência" chart={<MrrChart tv data={metrics.mrrSeries} />} />
               <ChartCard tv title="Clínicas ativas" subtitle="Novas ativações por mês" headline={metrics.activeClinics} chart={<CountBars tv data={metrics.activations} />} />
             </div>
-            <ChartCard tv className="min-h-0 flex-1" title="Fluxo de caixa por competência"
+            <ChartCard tv className="min-h-[300px] shrink-0 xl:min-h-0 xl:flex-1" title="Fluxo de caixa por competência"
               subtitle={`Realizado e projeção das parcelas já contratadas · previsto a partir de ${monthLongLabel(metrics.projectionFrom)}`}
               headline={<CashflowLegend tv />} chart={<CashflowChart tv data={metrics.cashflow} />} />
           </>
@@ -119,7 +115,6 @@ export default function SalesSubscriptions() {
           <p className="text-sm text-muted-foreground">Receita recorrente do Programa Clínica Ryka.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {updated && <span className="text-[11px] text-muted-foreground/70" data-testid="portfolio-updated">{updated}</span>}
           {tab === "painel" && <Select value={periodKey} onValueChange={v => setPeriodKey(v as PeriodKey)}>
             <SelectTrigger className="h-11 w-44 sm:h-9" aria-label="Período"><SelectValue /></SelectTrigger>
             <SelectContent>{PERIODS.map(p => <SelectItem key={p} value={p}>{PERIOD_LABELS[p]}</SelectItem>)}</SelectContent>

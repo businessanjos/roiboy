@@ -46,15 +46,15 @@ export function MrrChart({ data, tv }: { data: PortfolioMetrics["mrrSeries"]; tv
         <AreaChart data={data} margin={{ top: 24, right: tv ? 110 : 76, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="mrr-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={INK.neutral} stopOpacity={0.18} />
-              <stop offset="100%" stopColor={INK.neutral} stopOpacity={0} />
+              <stop offset="0%" stopColor={INK.brand} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={INK.brand} stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid vertical={false} stroke={INK.grid} strokeOpacity={0.6} />
           <XAxis dataKey="month" tickFormatter={monthLabel} tick={axis(tv)} axisLine={false} tickLine={false} interval={0} />
           <YAxis tickFormatter={v => formatBRLShort(v)} tick={axis(tv)} axisLine={false} tickLine={false} width={tv ? 90 : 64} />
-          {!tv && <Tooltip {...tipProps} cursor={{ stroke: INK.muted, strokeDasharray: "3 3" }} content={<ChartTip rows={p => [{ color: INK.neutral, label: "MRR", value: formatBRL(p.mrrCents) }]} />} />}
-          <Area type="monotone" dataKey="mrrCents" stroke={INK.neutral} strokeWidth={tv ? 3 : 2} fill="url(#mrr-fill)" isAnimationActive={!tv}>
+          {!tv && <Tooltip {...tipProps} cursor={{ stroke: INK.muted, strokeDasharray: "3 3" }} content={<ChartTip rows={p => [{ color: INK.brand, label: "MRR", value: formatBRL(p.mrrCents) }]} />} />}
+          <Area type="monotone" dataKey="mrrCents" stroke={INK.brand} strokeWidth={tv ? 3 : 2} fill="url(#mrr-fill)" isAnimationActive={!tv}>
             <LabelList dataKey="mrrCents" content={({ x, y, index, value }: any) => index === last
               ? <text x={Number(x) + 8} y={Number(y) + 4} fontSize={tv ? 18 : 12} fontWeight={600} fill={INK.neutral}>{formatBRLShort(Number(value))}</text>
               : null} />
@@ -75,11 +75,11 @@ export function CountBars({ data, tone, tv }: { data: { month: string; count: nu
           <XAxis dataKey="month" tickFormatter={monthLabel} tick={axis(tv)} axisLine={false} tickLine={false} interval={0} />
           <YAxis allowDecimals={false} tick={axis(tv)} axisLine={false} tickLine={false} width={tv ? 40 : 28} />
           {!tv && <Tooltip {...tipProps} cursor={{ fill: "hsl(var(--muted))", fillOpacity: 0.6 }} content={<ChartTip rows={p => [{
-            color: tone === "loss" ? INK.loss : INK.neutral,
+            color: tone === "loss" ? INK.loss : INK.brand,
             label: tone === "loss" ? (p.count === 1 ? "Clínica que saiu" : "Clínicas que saíram") : (p.count === 1 ? "Nova ativação" : "Novas ativações"),
             value: String(p.count),
           }]} />} />}
-          <Bar dataKey="count" fill={tone === "loss" ? INK.loss : INK.neutral} radius={[4, 4, 0, 0]} maxBarSize={tv ? 56 : 32} isAnimationActive={!tv}>
+          <Bar dataKey="count" fill={tone === "loss" ? INK.loss : INK.brand} radius={[4, 4, 0, 0]} maxBarSize={tv ? 56 : 32} isAnimationActive={!tv}>
             <LabelList dataKey="count" position="top" fontSize={tv ? 16 : 11} fill={INK.muted} formatter={(v: number) => (v > 0 ? v : "")} />
           </Bar>
         </BarChart>

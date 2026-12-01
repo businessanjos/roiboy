@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 
 /** Cores dos gráficos: sempre tokens do tema, e cada cor carrega um significado. */
 export const INK = {
+  brand: "hsl(var(--primary))",
   neutral: "hsl(var(--foreground))",
   muted: "hsl(var(--muted-foreground))",
   grid: "hsl(var(--border))",
@@ -22,21 +23,23 @@ export function IndicatorCard({ label, value, description, icon: Icon, tone, tv,
 }) {
   return (
     <Card
-      className={cn("min-w-0", onClick && "cursor-pointer transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+      className={cn("min-w-0 border-primary/15", onClick && "cursor-pointer transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
       {...(onClick ? {
         role: "button", tabIndex: 0, "aria-label": actionLabel ?? label, onClick,
         onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } },
       } : {})}
     >
-      <CardContent className={cn("flex items-start justify-between gap-3", tv ? "p-6" : "p-5")}>
-        <div className="min-w-0 flex-1">
-          <p className={cn("font-medium uppercase tracking-wider text-muted-foreground", tv ? "text-base" : "text-xs")}>{label}</p>
-          <p className={cn("mt-1 font-bold tabular-nums leading-tight", tv ? "text-4xl 2xl:text-5xl" : "text-2xl sm:text-3xl", tone === "loss" ? "text-destructive" : "text-foreground")}>{value}</p>
+      <CardContent className={tv ? "p-5" : "p-5"}>
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <p className={cn("min-w-0 font-medium uppercase tracking-normal text-muted-foreground", tv ? "text-sm" : "text-xs")}>{label}</p>
+          <div className={cn("flex shrink-0 items-center justify-center rounded-md", tone === "loss" ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary", tv ? "h-9 w-9" : "h-8 w-8")}>
+            <Icon className={tv ? "h-5 w-5" : "h-4 w-4"} strokeWidth={1.5} />
+          </div>
+        </div>
+        <div className="min-w-0">
+          <p className={cn("mt-2 break-words font-bold tabular-nums leading-tight", tv ? "text-3xl 2xl:text-4xl" : "text-2xl sm:text-3xl", tone === "loss" ? "text-destructive" : "text-foreground")}>{value}</p>
           {description && <p className={cn("mt-1 text-muted-foreground", tv ? "text-lg" : "text-xs")}>{description}</p>}
           {onClick && !tv && <p className="mt-1 text-xs font-medium text-primary">{actionLabel ?? "Ver detalhes"}</p>}
-        </div>
-        <div className={cn("flex shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground", tv ? "h-14 w-14" : "h-9 w-9")}>
-          <Icon className={tv ? "h-7 w-7" : "h-4 w-4"} strokeWidth={1.5} />
         </div>
       </CardContent>
     </Card>
