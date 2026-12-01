@@ -24,6 +24,7 @@ vi.mock("@/hooks/useNotificationsHistory", async (importOriginal) => ({
   },
 }));
 vi.mock("@/components/notifications/PushNotificationPreferences", () => ({ PushNotificationPreferences: () => null }));
+vi.mock("@/components/client/CsGoalNotificationSettingsDialog", () => ({ CsGoalNotificationSettingsEntry: () => null }));
 
 function Location() {
   const location = useLocation();

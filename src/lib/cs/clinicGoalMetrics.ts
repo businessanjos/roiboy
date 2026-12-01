@@ -45,3 +45,45 @@ export function clinicContactUrl(clientId: string, name: string, phone: string, 
   if (conversationId) return buildRoyZappUrl({ sector: "operacoes", conversation: conversationId });
   return buildRoyZappUrl({ sector: "operacoes", extra: { newPhone: phone.replace(/\D/g, ""), newName: name, clientId } });
 }
+const CONTACT_MARKER = /\[meta-clinica:(\d{4}-\d{2})\]/;
+
+/** Competência a que um check de meta pertence, lida do marcador gravado no resumo. */
+export function readClinicContactMonth(summary: string | null | undefined) {
+  return summary?.match(CONTACT_MARKER)?.[1] ?? null;
+}
+
+export type ClinicGoalBand = "all" | "reached" | "5" | "10" | "20" | "50" | "far" | "none";
+
+export const CLINIC_GOAL_BANDS: { value: ClinicGoalBand; label: string }[] = [
+  { value: "all", label: "Todas" },
+  { value: "reached", label: "Já bateu" },
+  { value: "5", label: "Falta até 5%" },
+  { value: "10", label: "Falta até 10%" },
+  { value: "20", label: "Falta até 20%" },
+  { value: "50", label: "Falta até 50%" },
+  { value: "far", label: "Falta mais de 50%" },
+  { value: "none", label: "Sem meta" },
+];
+
+type GoalProgress = ReturnType<typeof clinicGoalProgress>;
+
+/** Quanto falta, em % da meta, para quem ainda não bateu; null quando bateu ou não há meta. */
+export function clinicGoalMissingPercent(progress: GoalProgress) {
+  return progress.percent === null || progress.reached ? null : 100 - progress.percent;
+}
+
+/** As faixas "falta até X%" são cumulativas: quem falta 3% também aparece em "até 10%". */
+export function matchesClinicGoalBand(progress: GoalProgress, band: ClinicGoalBand) {
+  if (band === "all") return true;
+  if (band === "none") return progress.percent === null;
+  if (band === "reached") return progress.reached;
+  const missing = clinicGoalMissingPercent(progress);
+  if (missing === null) return false;
+  return band === "far" ? missing > 50 : missing <= Number(band);
+}
+
+/** Ordem padrão: quem está mais perto de bater, depois quem já bateu, por último quem não tem meta. */
+export function compareClosestToGoal(a: GoalProgress, b: GoalProgress) {
+  const group = (p: GoalProgress) => p.percent === null ? 2 : p.reached ? 1 : 0;
+  return group(a) - group(b) || (b.percent ?? 0) - (a.percent ?? 0);
+}

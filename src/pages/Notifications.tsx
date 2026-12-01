@@ -33,6 +33,7 @@ import { LoadingScreen } from "@/components/ui/loading-screen";
 import { usePaginationState } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
 import { PushNotificationPreferences } from "@/components/notifications/PushNotificationPreferences";
+import { CsGoalNotificationSettingsEntry } from "@/components/client/CsGoalNotificationSettingsDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -182,6 +183,7 @@ const Notifications = forwardRef<HTMLDivElement, NotificationsProps>(function No
           )}
         </div>
       <PushNotificationPreferences />
+      <CsGoalNotificationSettingsEntry />
         </div>
       ) : (
       <>

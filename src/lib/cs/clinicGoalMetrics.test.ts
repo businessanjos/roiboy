@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clinicContactMarker, clinicGoalsChanged, clinicContactUrl, clinicGoalProgress, readClinicGoalDetails } from "./clinicGoalMetrics";
+import { clinicContactMarker, clinicGoalsChanged, clinicContactUrl, clinicGoalProgress, compareClosestToGoal, matchesClinicGoalBand, readClinicContactMonth, readClinicGoalDetails } from "./clinicGoalMetrics";
 
 describe("metas de clínicas", () => {
   it("abre o telefone no RoyZapp CS sem mensagem pronta", () => {
@@ -39,5 +39,36 @@ describe("clinicGoalsChanged", () => {
     expect(clinicGoalsChanged(null, null)).toBe(false);
     expect(clinicGoalsChanged(null, "2026-12-01T13:00:00Z")).toBe(true);
     expect(clinicGoalsChanged("2026-12-01T13:00:00Z", "2026-12-01T13:02:00Z")).toBe(true);
+  });
+});
+
+describe("faixas e ordem das metas", () => {
+  const at = (percent: number) => clinicGoalProgress(percent, 100);
+  it("filtra quem já bateu e quem falta até 5%, 10%, 20% e 50%", () => {
+    expect(matchesClinicGoalBand(at(100), "reached")).toBe(true);
+    expect(matchesClinicGoalBand(at(99), "reached")).toBe(false);
+    expect(matchesClinicGoalBand(at(95), "5")).toBe(true);
+    expect(matchesClinicGoalBand(at(94), "5")).toBe(false);
+    expect(matchesClinicGoalBand(at(94), "10")).toBe(true);
+    expect(matchesClinicGoalBand(at(89), "10")).toBe(false);
+    expect(matchesClinicGoalBand(at(80), "20")).toBe(true);
+    expect(matchesClinicGoalBand(at(79), "20")).toBe(false);
+    expect(matchesClinicGoalBand(at(50), "50")).toBe(true);
+    expect(matchesClinicGoalBand(at(49), "50")).toBe(false);
+    expect(matchesClinicGoalBand(at(49), "far")).toBe(true);
+  });
+  it("não mistura quem já bateu ou está sem meta nas faixas de quanto falta", () => {
+    expect(matchesClinicGoalBand(at(120), "5")).toBe(false);
+    expect(matchesClinicGoalBand(clinicGoalProgress(500, null), "50")).toBe(false);
+    expect(matchesClinicGoalBand(clinicGoalProgress(500, null), "none")).toBe(true);
+    expect(matchesClinicGoalBand(clinicGoalProgress(null, 100), "all")).toBe(true);
+  });
+  it("abre com as mais próximas de bater primeiro, depois quem bateu e por último sem meta", () => {
+    const rows = [at(30), at(120), clinicGoalProgress(null, null), at(97), at(100), at(60)];
+    expect(rows.sort(compareClosestToGoal).map(r => r.percent)).toEqual([97, 60, 30, 120, 100, null]);
+  });
+  it("lê a competência do check gravado", () => {
+    expect(readClinicContactMonth(`Acompanhamento. ${clinicContactMarker("2026-11")}`)).toBe("2026-11");
+    expect(readClinicContactMonth("Contato comum")).toBeNull();
   });
 });

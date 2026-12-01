@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -72,6 +72,9 @@ function daysSince(iso: string | null | undefined) {
 export default function ClientCheckpoints() {
   const { data = [], isLoading, error, refetch } = useCheckpointsPanel();
   const [view, setView] = usePersistedFilter<string>("checkpoints", "view", "checkpoints");
+  // Avisos de meta abrem direto em Metas & faturamento.
+  const goalsLink = new URLSearchParams(useLocation().search).get("view") === "goals";
+  useEffect(() => { if (goalsLink) setView("goals"); }, [goalsLink]); // eslint-disable-line react-hooks/exhaustive-deps
   const [details, setDetails] = useState<{ id: string; name: string } | null>(null);
   const [search, setSearch] = usePersistedFilter<string>("checkpoints", "search", "");
   const [filter, setFilter] = usePersistedFilter<FilterKey>("checkpoints", "status", "todos");

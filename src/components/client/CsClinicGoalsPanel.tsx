@@ -1,100 +1,215 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Check, ChevronDown, Loader2, MessageCircle, RefreshCw, Search, Target, Trophy } from "lucide-react";
+import { Check, ChevronDown, History, Loader2, Maximize2, MessageCircle, Minimize2, RefreshCw, Search, Settings, Target, Trophy } from "lucide-react";
 import { format, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { toast } from "sonner";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { usePersistedFilter } from "@/hooks/usePersistedFilter";
 import { usePagedList } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
-import { useCsClinicGoals } from "@/hooks/useCsClinicGoals";
+import { useCsClinicGoalCheckActions, useCsClinicGoalChecks, useCsClinicGoals, type ClinicGoalCheck } from "@/hooks/useCsClinicGoals";
 import type { CheckpointRow } from "@/hooks/useClientCheckins";
-import { clinicGoalProgress } from "@/lib/cs/clinicGoalMetrics";
+import { CLINIC_GOAL_BANDS, clinicGoalMissingPercent, clinicGoalProgress, compareClosestToGoal, matchesClinicGoalBand, type ClinicGoalBand } from "@/lib/cs/clinicGoalMetrics";
 import { cn } from "@/lib/utils";
 import { CsGoalContactSheet, type CsGoalContact } from "./CsGoalContactSheet";
+import { CsGoalNotificationSettingsDialog } from "./CsGoalNotificationSettingsDialog";
 
-const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const monthLabel = (month: string) => format(new Date(`${month}-01T12:00:00`), "MMMM/yyyy", { locale: ptBR });
+const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toLocaleUpperCase("pt-BR")).join("");
+const SORTS = [
+  { value: "closest", label: "Mais próximas da meta" },
+  { value: "revenue", label: "Maior faturamento" },
+  { value: "remaining", label: "Menor valor faltando" },
+  { value: "unchecked", label: "Falta dar check" },
+  { value: "name", label: "Nome" },
+];
 
-function GoalBar({ revenue, goal }: { revenue: number | null; goal: number | null }) {
+type Tone = "reached" | "near" | "open";
+
+function GoalLine({ revenue, goal, tone }: { revenue: number | null; goal: number | null; tone?: Tone }) {
   const progress = clinicGoalProgress(revenue, goal);
-  return <div className="space-y-2">
-    <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-      <span className="font-semibold tabular-nums">{revenue === null ? "Faturamento indisponível" : brl(revenue)}</span>
-      <span className="text-muted-foreground">{goal === null || goal <= 0 ? "Sem meta informada" : `Meta ${brl(goal)}`}</span>
+  const resolved: Tone = tone ?? (progress.reached ? "reached" : (clinicGoalMissingPercent(progress) ?? 100) <= 10 ? "near" : "open");
+  return <div className="min-w-0">
+    <div className="flex items-center gap-2">
+      <div role="progressbar" aria-label="Progresso da meta" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, progress.percent ?? 0))} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+        <div className={cn("h-full rounded-full", resolved === "reached" ? "bg-success" : resolved === "near" ? "bg-primary" : "bg-muted-foreground/50")} style={{ width: `${Math.min(100, progress.percent ?? 0)}%` }} />
+      </div>
+      <span className={cn("w-14 shrink-0 text-right text-xs font-semibold tabular-nums", resolved === "reached" && "text-success", progress.percent === null && "font-normal text-muted-foreground")}>{progress.percent === null ? "—" : `${progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}</span>
     </div>
-    <progress aria-label="Progresso da meta" max={100} value={Math.min(100, progress.percent ?? 0)} className={cn("block h-3 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-value]:bg-primary", progress.reached && "[&::-moz-progress-bar]:bg-success [&::-webkit-progress-value]:bg-success")} />
-    <div className="flex flex-wrap justify-between gap-2 text-xs">
-      <span className={progress.reached ? "font-medium text-success" : "text-muted-foreground"}>{progress.percent === null ? "Aguardando dados do Clínica Ryka" : progress.reached ? progress.exceeded ? `Superou em ${brl(progress.exceeded)}` : "Meta atingida" : `Faltam ${brl(progress.remaining ?? 0)}`}</span>
-      {progress.percent !== null && <span className="font-semibold tabular-nums">{progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</span>}
-    </div>
+    <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
+      {revenue !== null && <span className="font-medium text-foreground">{brl(revenue)}</span>}
+      {goal !== null && goal > 0 ? `${revenue !== null ? " de " : "Meta "}${brl(goal)}` : revenue !== null ? " · Sem meta" : "Sem meta"}
+      {progress.percent !== null && (progress.reached ? progress.exceeded ? ` · superou em ${brl(progress.exceeded)}` : " · meta batida" : ` · faltam ${brl(progress.remaining ?? 0)}`)}
+    </p>
   </div>;
 }
 
+function CheckHistory({ name, checks }: { name: string; checks: ClinicGoalCheck[] }) {
+  return <Popover>
+    <PopoverTrigger asChild><Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Histórico de checks de ${name}`}><History className="h-4 w-4" /></Button></PopoverTrigger>
+    <PopoverContent align="end" className="w-72 p-3">
+      <p className="mb-2 text-xs font-medium text-muted-foreground">Histórico de checks</p>
+      <ol className="max-h-64 space-y-2.5 overflow-y-auto border-l pl-3">
+        {checks.map(check => <li key={check.id} className="relative text-xs">
+          <span className="absolute -left-[15px] top-1.5 h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+          <p className="font-medium capitalize">{monthLabel(check.month)}</p>
+          <p className="text-muted-foreground">{check.userName} · {format(new Date(check.at), "dd/MM/yyyy HH:mm")}</p>
+          <p className="text-muted-foreground">{check.viaRoyZapp ? "Pelo RoyZapp" : "Direto na lista"}</p>
+        </li>)}
+      </ol>
+    </PopoverContent>
+  </Popover>;
+}
+
 export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: CheckpointRow[]; loading: boolean; failed: boolean }) {
-  const [month, setMonth] = usePersistedFilter<string>("cs-clinic-goals", "month", format(new Date(), "yyyy-MM"));
-  const [search, setSearch] = usePersistedFilter<string>("cs-clinic-goals", "search", "");
-  const [status, setStatus] = usePersistedFilter<string>("cs-clinic-goals", "status", "all");
+  const thisMonth = format(new Date(), "yyyy-MM");
+  const lastMonth = format(subMonths(new Date(), 1), "yyyy-MM");
+  // Sempre abre em "Este mês", nas mais próximas de bater a meta.
+  const [month, setMonth] = useState(thisMonth);
+  const [sort, setSort] = useState("closest");
+  const [band, setBand] = useState<ClinicGoalBand>("all");
+  const [search, setSearch] = useState("");
+  const [checkFilter, setCheckFilter] = useState("all");
   const [consultant, setConsultant] = usePersistedFilter<string>("cs-clinic-goals", "consultant", "all");
-  const [contactFilter, setContactFilter] = usePersistedFilter<string>("cs-clinic-goals", "contact", "all");
   const [contact, setContact] = useState<CsGoalContact | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [openUnits, setOpenUnits] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<Set<string>>(new Set());
   const query = useCsClinicGoals(month, clients.map(c => c.client_id));
+  const checksQuery = useCsClinicGoalChecks();
+  const actions = useCsClinicGoalCheckActions();
+
+  useEffect(() => {
+    if (!expanded || contact || settingsOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) setExpanded(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, contact, settingsOpen]);
+
   const consultants = [...new Set(clients.map(c => c.consultant_name).filter((n): n is string => !!n))].sort();
-  const months = [...new Set([month, ...Array.from({ length: 24 }, (_, i) => format(subMonths(new Date(), i), "yyyy-MM"))])].sort().reverse();
-  const rows = clients.map(client => ({ ...client, metrics: query.data?.stats.get(client.client_id), contacted: query.data?.contacts.has(client.client_id) ?? false }));
-  const filtered = rows.filter(row => {
-    const progress = clinicGoalProgress(row.metrics?.revenue ?? null, row.metrics?.goal ?? null);
+  const months = Array.from({ length: 24 }, (_, i) => format(subMonths(new Date(), i), "yyyy-MM"));
+  const rows = useMemo(() => {
+    const byClient = new Map<string, ClinicGoalCheck[]>();
+    for (const check of checksQuery.data ?? []) byClient.set(check.clientId, [...(byClient.get(check.clientId) ?? []), check]);
+    return clients.map(client => {
+      const metrics = query.data?.stats.get(client.client_id);
+      const progress = clinicGoalProgress(metrics?.revenue ?? null, metrics?.goal ?? null);
+      const checks = byClient.get(client.client_id) ?? [];
+      const missing = clinicGoalMissingPercent(progress);
+      const tone: Tone = progress.reached ? "reached" : missing !== null && missing <= 10 ? "near" : "open";
+      return { ...client, metrics, progress, checks, check: checks.find(c => c.month === month), tone };
+    });
+  }, [clients, query.data, checksQuery.data, month]);
+
+  const term = search.trim().toLocaleLowerCase("pt-BR");
+  const base = rows.filter(row => {
     if (consultant !== "all" && row.consultant_name !== consultant) return false;
-    if (contactFilter === "pending" && row.contacted || contactFilter === "done" && !row.contacted) return false;
-    if (status === "reached" && !progress.reached) return false;
-    if (status === "pending" && (progress.percent === null || progress.reached)) return false;
-    if (status === "missing" && progress.percent !== null) return false;
-    return `${row.full_name} ${row.consultant_name ?? ""} ${row.metrics?.units.map(u => u.name).join(" ") ?? ""}`.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"));
+    if (checkFilter === "pending" && row.check || checkFilter === "done" && !row.check) return false;
+    return `${row.full_name} ${row.consultant_name ?? ""} ${row.metrics?.units.map(u => u.name).join(" ") ?? ""}`.toLocaleLowerCase("pt-BR").includes(term);
+  });
+  const byName = (a: typeof rows[number], b: typeof rows[number]) => a.full_name.localeCompare(b.full_name, "pt-BR");
+  const filtered = base.filter(row => matchesClinicGoalBand(row.progress, band)).sort((a, b) => {
+    if (sort === "name") return byName(a, b);
+    if (sort === "revenue") return (b.metrics?.revenue ?? -1) - (a.metrics?.revenue ?? -1) || byName(a, b);
+    if (sort === "remaining") return (a.progress.percent === null || a.progress.reached ? Infinity : a.progress.remaining ?? 0) - (b.progress.percent === null || b.progress.reached ? Infinity : b.progress.remaining ?? 0) || compareClosestToGoal(a.progress, b.progress) || byName(a, b);
+    if (sort === "unchecked") return Number(!!a.check) - Number(!!b.check) || compareClosestToGoal(a.progress, b.progress) || byName(a, b);
+    return compareClosestToGoal(a.progress, b.progress) || byName(a, b);
   });
   const isLoading = loading || query.isLoading;
-  const pg = usePagedList(filtered, { resetKey: [month, search, status, consultant, contactFilter], isLoading });
+  const pg = usePagedList(filtered, { resetKey: [month, search, band, consultant, checkFilter, sort], isLoading, defaultPageSize: 50 });
   const measured = rows.filter(r => r.metrics);
-  const reached = measured.filter(r => clinicGoalProgress(r.metrics?.revenue ?? null, r.metrics?.goal ?? null).reached).length;
   const revenue = measured.reduce((sum, r) => sum + (r.metrics?.revenue ?? 0), 0);
+  const hasFilters = band !== "all" || consultant !== "all" || checkFilter !== "all" || !!term;
+  const clearFilters = () => { setBand("all"); setConsultant("all"); setCheckFilter("all"); setSearch(""); };
+
   const openContact = (row: typeof rows[number]) => {
     const phone = query.data?.phones.get(row.client_id);
     if (!phone) return;
-    setContact({ id: row.client_id, name: row.full_name, phone, month, contacted: row.contacted, conversationId: query.data?.conversations.get(row.client_id) });
+    setContact({ id: row.client_id, name: row.full_name, phone, month, contacted: !!row.check, conversationId: query.data?.conversations.get(row.client_id) });
   };
+  const giveCheck = async (row: typeof rows[number]) => {
+    if (row.check || busy.has(row.client_id)) return;
+    setBusy(prev => new Set(prev).add(row.client_id));
+    try {
+      const check = await actions.add.mutateAsync({ clientId: row.client_id, month });
+      toast.success(`Check registrado · ${row.full_name}`, { action: { label: "Desfazer", onClick: () => actions.undo.mutate(check, { onError: () => toast.error("Não foi possível desfazer o check.") }) } });
+    } catch {
+      toast.error("Não foi possível registrar o check. Tente novamente.");
+    } finally {
+      setBusy(prev => { const next = new Set(prev); next.delete(row.client_id); return next; });
+    }
+  };
+  const toggleUnits = (id: string) => setOpenUnits(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
-  return <section className="min-w-0 space-y-5">
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div><h1 className="flex items-center gap-2 text-2xl font-semibold"><Target className="h-5 w-5" />Metas & faturamento</h1><p className="mt-1 text-sm text-muted-foreground">Clínica Ryka · acompanhamento da carteira</p></div>
-      <Button variant="outline" className="h-11 gap-2" disabled={query.isFetching} onClick={() => query.refetch()}>{query.isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}Atualizar</Button>
+  const control = "h-11 w-[calc(50%-0.25rem)] sm:h-9 sm:w-[190px]";
+  const body = <section className={cn("min-w-0 space-y-3", expanded && "fixed inset-0 z-40 overflow-y-auto bg-background p-4 sm:p-6")} aria-label="Metas e faturamento">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <h1 className="flex items-center gap-2 text-xl font-semibold"><Target className="h-5 w-5" />Metas & faturamento</h1>
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label="Avisos de metas" onClick={() => setSettingsOpen(true)}><Settings className="h-4 w-4" /></Button>
+        <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label="Atualizar" disabled={query.isFetching} onClick={() => { void query.refetch(); void actions.refresh(); }}>{query.isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</Button>
+        <Button variant="outline" className="h-9 gap-2" onClick={() => setExpanded(v => !v)}>{expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}{expanded ? "Recolher" : "Expandir"}</Button>
+      </div>
     </header>
-    <div className="grid gap-4 border-y py-4 sm:grid-cols-3">
-      <div><p className="text-xs text-muted-foreground">Faturamento informado</p><p className="mt-1 text-2xl font-semibold tabular-nums">{measured.length ? brl(revenue) : "—"}</p><p className="text-xs text-muted-foreground">{measured.length} de {rows.length} clientes com dados</p></div>
-      <div><p className="text-xs text-muted-foreground">Metas atingidas</p><p className="mt-1 flex items-center gap-2 text-2xl font-semibold text-success"><Trophy className="h-5 w-5" />{measured.length ? reached : "—"}</p></div>
-      <div><p className="text-xs text-muted-foreground">Contatos realizados nesta competência</p><p className="mt-1 text-2xl font-semibold tabular-nums">{rows.filter(r => r.contacted).length}<span className="ml-2 text-sm font-normal text-muted-foreground">de {rows.length}</span></p></div>
-    </div>
+    <dl className="flex flex-wrap gap-x-6 gap-y-1 border-y py-2 text-sm">
+      <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Faturamento</dt><dd className="font-semibold tabular-nums">{measured.length ? brl(revenue) : "—"}</dd></div>
+      <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Bateram a meta</dt><dd className="flex items-center gap-1 font-semibold tabular-nums text-success"><Trophy className="h-3.5 w-3.5 self-center" />{rows.filter(r => r.tone === "reached").length}</dd></div>
+      <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">A até 10%</dt><dd className="font-semibold tabular-nums">{rows.filter(r => r.tone === "near").length}</dd></div>
+      <div className="flex items-baseline gap-1.5"><dt className="text-xs text-muted-foreground">Checks</dt><dd className="font-semibold tabular-nums">{rows.filter(r => r.check).length}<span className="font-normal text-muted-foreground"> de {rows.length}</span></dd></div>
+    </dl>
     <div className="flex flex-wrap gap-2">
-      <div className="relative min-w-0 flex-1 basis-full sm:basis-[240px]"><Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Buscar cliente ou filial" className="h-11 pl-9 text-base" placeholder="Buscar cliente ou filial" value={search} onChange={e => setSearch(e.target.value)} /></div>
-      <Select value={month} onValueChange={setMonth}><SelectTrigger className="h-11 w-full sm:w-[180px]" aria-label="Competência"><SelectValue /></SelectTrigger><SelectContent>{months.map(m => <SelectItem key={m} value={m}>{format(new Date(`${m}-01T12:00:00`), "MMMM/yyyy", { locale: ptBR })}</SelectItem>)}</SelectContent></Select>
-      <Select value={status} onValueChange={setStatus}><SelectTrigger className="h-11 w-full sm:w-[180px]" aria-label="Situação da meta"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas as metas</SelectItem><SelectItem value="reached">Meta atingida</SelectItem><SelectItem value="pending">Meta não atingida</SelectItem><SelectItem value="missing">Dados indisponíveis</SelectItem></SelectContent></Select>
-      <Select value={consultant} onValueChange={setConsultant}><SelectTrigger className="h-11 w-full sm:w-[180px]" aria-label="Consultor"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os consultores</SelectItem>{consultants.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select>
-      <Select value={contactFilter} onValueChange={setContactFilter}><SelectTrigger className="h-11 w-full sm:w-[180px]" aria-label="Contato realizado"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os contatos</SelectItem><SelectItem value="pending">Falta contatar</SelectItem><SelectItem value="done">Contato realizado</SelectItem></SelectContent></Select>
+      <div className="relative min-w-0 flex-1 basis-full sm:basis-[220px]"><Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground sm:top-2.5" /><Input aria-label="Buscar cliente ou filial" className="h-11 pl-9 sm:h-9" placeholder="Buscar cliente ou filial" value={search} onChange={e => setSearch(e.target.value)} /></div>
+      <Select value={month} onValueChange={setMonth}><SelectTrigger className={control} aria-label="Mês"><SelectValue /></SelectTrigger><SelectContent>{months.map(m => <SelectItem key={m} value={m}>{m === thisMonth ? "Este mês" : m === lastMonth ? "Mês passado" : <span className="capitalize">{monthLabel(m)}</span>}</SelectItem>)}</SelectContent></Select>
+      <Select value={sort} onValueChange={setSort}><SelectTrigger className={cn(control, "sm:w-[210px]")} aria-label="Ordem"><SelectValue /></SelectTrigger><SelectContent>{SORTS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent></Select>
+      <Select value={consultant} onValueChange={setConsultant}><SelectTrigger className={control} aria-label="Consultor"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os consultores</SelectItem>{consultants.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent></Select>
+      <Select value={checkFilter} onValueChange={setCheckFilter}><SelectTrigger className={cn(control, "sm:w-[160px]")} aria-label="Check"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos os checks</SelectItem><SelectItem value="pending">Falta dar check</SelectItem><SelectItem value="done">Check dado</SelectItem></SelectContent></Select>
     </div>
-    {isLoading ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Carregando clínicas…</p> : failed || query.isError ? <p role="alert" className="py-8 text-destructive">Não foi possível atualizar os dados. {query.data ? "A última leitura continua visível." : "Tente novamente em Atualizar."}</p> : measured.length === 0 ? <p className="border-l-2 border-warning pl-3 text-sm text-muted-foreground">Não há faturamento e metas importados do Clínica Ryka para esta competência. Os valores não foram substituídos por lançamentos manuais.</p> : null}
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Faixa da meta">
+      {CLINIC_GOAL_BANDS.map(option => <button key={option.value} type="button" aria-pressed={band === option.value} onClick={() => setBand(option.value)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors hover:bg-muted", band === option.value && (option.value === "reached" ? "border-success bg-success/10 text-success hover:bg-success/10" : "border-primary bg-primary/10 text-foreground hover:bg-primary/10"))}>{option.label}<span className="tabular-nums text-muted-foreground">{base.filter(row => matchesClinicGoalBand(row.progress, option.value)).length}</span></button>)}
+      {hasFilters && <Button variant="ghost" className="h-8 px-2 text-xs text-muted-foreground" onClick={clearFilters}>Limpar filtros</Button>}
+    </div>
+    {isLoading ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Carregando clínicas…</p> : failed || query.isError ? <p role="alert" className="py-8 text-destructive">Não foi possível atualizar os dados. {query.data ? "A última leitura continua visível." : "Tente novamente em Atualizar."}</p> : null}
     {!isLoading && !failed && <>
-      {filtered.length === 0 && <p className="py-10 text-center text-muted-foreground">{rows.length ? "Nenhum cliente encontrado com esses filtros." : "Nenhum cliente na carteira disponível."}</p>}
-      <div className="grid gap-3 xl:grid-cols-2">{pg.items.map(row => {
-        const progress = clinicGoalProgress(row.metrics?.revenue ?? null, row.metrics?.goal ?? null);
-        return <article key={row.client_id} className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
-          <div className="flex items-start justify-between gap-3"><div className="min-w-0"><Link className="break-words font-semibold hover:underline" to={`/clients/${row.client_id}?from=checkpoints`}>{row.full_name}</Link><p className="mt-1 text-xs text-muted-foreground">{row.consultant_name || "Sem consultor"}</p></div>{progress.reached && <Badge variant="outline" className="shrink-0 border-success/30 text-success"><Trophy className="mr-1 h-3.5 w-3.5" />Meta atingida</Badge>}</div>
-          <GoalBar revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} />
-          {!!row.metrics?.units.length && <details className="border-t pt-3"><summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><ChevronDown className="h-4 w-4" />Matriz e filiais ({row.metrics.units.length})</summary><div className="space-y-4 pt-2">{row.metrics.units.map(unit => <div key={unit.id}><p className="mb-2 text-sm font-medium">{unit.name}</p><GoalBar revenue={unit.revenue} goal={unit.goal} /></div>)}</div></details>}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"><span className="text-xs text-muted-foreground">{row.metrics ? `Clínica Ryka · ${format(new Date(row.metrics.updatedAt), "dd/MM HH:mm")}` : "Sem dados importados"}</span><Button variant={row.contacted ? "ghost" : "outline"} className={cn("h-11 gap-2", row.contacted && "text-success")} disabled={!query.data?.phones.get(row.client_id)} onClick={() => openContact(row)}>{row.contacted ? <Check className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}{row.contacted ? "Contato realizado" : progress.reached ? "Parabenizar" : "Conversar"}</Button></div>
-        </article>;
-      })}</div>
+      {filtered.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{rows.length ? "Nenhum cliente encontrado com esses filtros." : "Nenhum cliente na carteira disponível."}</p>}
+      {filtered.length > 0 && <ul className="overflow-hidden rounded-lg border bg-card">{pg.items.map(row => {
+        const units = row.metrics?.units ?? [];
+        const last = row.check;
+        return <li key={row.client_id} className={cn("border-b border-l-2 border-l-transparent last:border-b-0", row.tone === "reached" && "border-l-success bg-success/5", row.tone === "near" && "border-l-primary bg-primary/5")}>
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+            <Avatar className="h-8 w-8"><AvatarImage src={query.data?.photos.get(row.client_id)} alt="" className="object-cover" draggable={false} /><AvatarFallback className="text-[11px]">{initials(row.full_name)}</AvatarFallback></Avatar>
+            <div className="min-w-0">
+              <Link className="block truncate text-sm font-medium hover:underline" to={`/clients/${row.client_id}?from=checkpoints`}>{row.full_name}</Link>
+              <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                <span className="truncate">{row.consultant_name || "Sem consultor"}</span>
+                {units.length > 1 && <button type="button" aria-expanded={openUnits.has(row.client_id)} onClick={() => toggleUnits(row.client_id)} className="inline-flex shrink-0 items-center gap-0.5 hover:text-foreground">· {units.length} unidades<ChevronDown className={cn("h-3 w-3 transition-transform", openUnits.has(row.client_id) && "rotate-180")} /></button>}
+              </p>
+            </div>
+            <div className="col-span-3 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1"><GoalLine revenue={row.metrics?.revenue ?? null} goal={row.metrics?.goal ?? null} tone={row.tone} /></div>
+            <div className="col-start-3 row-start-1 flex items-center gap-1 md:col-start-4">
+              {last && <span className="hidden max-w-[170px] truncate text-[11px] text-muted-foreground xl:block">{last.userName.split(" ")[0]} · {format(new Date(last.at), "dd/MM HH:mm")}</span>}
+              {row.checks.length > 0 && <CheckHistory name={row.full_name} checks={row.checks} />}
+              <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground" aria-label={`Abrir conversa com ${row.full_name}`} disabled={!query.data?.phones.get(row.client_id)} onClick={() => openContact(row)}><MessageCircle className="h-4 w-4" /></Button>
+              <Button variant="outline" size="icon" aria-label={last ? `Check dado em ${row.full_name}` : `Dar check em ${row.full_name}`} aria-pressed={!!last} disabled={busy.has(row.client_id)} onClick={() => giveCheck(row)} className={cn("h-9 w-9", last && "border-success bg-success text-success-foreground hover:bg-success hover:text-success-foreground")}>{busy.has(row.client_id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}</Button>
+            </div>
+          </div>
+          {openUnits.has(row.client_id) && units.length > 1 && <ul className="space-y-2 border-t bg-background/60 px-3 py-2 md:pl-14">{units.map(unit => <li key={unit.id} className="grid items-center gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"><span className="truncate text-xs">{unit.name}</span><GoalLine revenue={unit.revenue} goal={unit.goal} /></li>)}</ul>}
+        </li>;
+      })}</ul>}
       <PagerFor state={pg} itemLabel="clientes" />
     </>}
-    {contact && <CsGoalContactSheet key={`${contact.id}:${contact.month}`} contact={contact} onClose={() => setContact(null)} onConfirmed={() => query.refetch()} />}
   </section>;
+
+  return <>
+    {expanded ? createPortal(body, document.body) : body}
+    {contact && <CsGoalContactSheet key={`${contact.id}:${contact.month}`} contact={contact} onClose={() => setContact(null)} onConfirmed={() => void actions.refresh()} />}
+    <CsGoalNotificationSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+  </>;
 }

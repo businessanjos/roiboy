@@ -9,6 +9,13 @@
 - [x] 9 testes passaram; carteira autenticada de 192 clientes, abertura de duas conversas e retorno à lista conferidos sem envios/gravações de teste. Visual 1440/390 sem overflow e compilação OK; não publicado.
 - [ ] Gravação e releitura do check numa conversa de teste e envio de áudio real: não executados para não contatar nem alterar clientes reais; confirmação/sucesso/falha validados por testes locais.
 
+## Metas & faturamento: visão geral, check direto e avisos
+- [x] Abre em "Este mês" nas mais próximas de bater a meta; lista compacta com foto, cor para quem bateu/está a até 10%, faixas (já bateu, falta até 5/10/20/50%, mais de 50%, sem meta), botão Expandir e textos sem cara de erro.
+- [x] Check direto na linha com Desfazer, RoyZapp opcional e histórico discreto (quem, dia/hora, origem).
+- [x] Avisos "Meta batida" e "Perto da meta" para a consultora e gestores escolhidos, configuráveis na engrenagem da tela e nas preferências de notificação.
+- [x] 15 testes passaram; tela conferida em 1280 e 390 px sem gravar checks; avisos simulados com valores e desfeitos (sem repetição, sem inativas, sem mês antigo). Não publicado.
+- [ ] Gravar um check real e receber um aviso real: não executados para não alterar clientes nem notificar a equipe; gestores que recebem ainda não foram escolhidos (depende do Lucas).
+
 ## Notificações sobre a tela atual
 - [x] Sino abre painel sobreposto no computador e no celular, preservando a página atual; links das notificações mantêm seus destinos e fecham o painel.
 - [x] Ativação e preferências reunidas no ícone de configuração; 18 testes passaram e sessão autenticada com 20 notificações conferida em 1440, 651 e 390 px: abertura, preferências, retorno e fechamento sem mudar a URL. Compilação OK, sem erros de execução, alterações de regras ou publicação.

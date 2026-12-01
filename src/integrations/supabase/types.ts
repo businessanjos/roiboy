@@ -7074,6 +7074,54 @@ export type Database = {
           },
         ]
       }
+      cs_goal_notification_settings: {
+        Row: {
+          account_id: string
+          created_at: string
+          manager_user_ids: string[]
+          near_percent: number
+          notify_near_consultant: boolean
+          notify_near_managers: boolean
+          notify_reached_consultant: boolean
+          notify_reached_managers: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          manager_user_ids?: string[]
+          near_percent?: number
+          notify_near_consultant?: boolean
+          notify_near_managers?: boolean
+          notify_reached_consultant?: boolean
+          notify_reached_managers?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          manager_user_ids?: string[]
+          near_percent?: number
+          notify_near_consultant?: boolean
+          notify_near_managers?: boolean
+          notify_reached_consultant?: boolean
+          notify_reached_managers?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cs_goal_notification_settings_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cs_incentive_plans: {
         Row: {
           account_id: string
@@ -32413,6 +32461,10 @@ export type Database = {
       }
       contract_is_mvp: { Args: { _contract_id: string }; Returns: boolean }
       convert_lead_to_client: { Args: { p_lead_id: string }; Returns: string }
+      cs_clinic_goal_state: {
+        Args: { _near_percent: number; _payload: Json; _revenue: number }
+        Returns: number
+      }
       cs_last_contacts: {
         Args: { p_user_id: string }
         Returns: {
