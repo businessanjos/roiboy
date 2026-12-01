@@ -166,7 +166,7 @@ export function HealthDonut({ rate, tv }: { rate: number | null; tv?: boolean })
       <ResponsiveContainer width="100%" height="100%">
         <PieChart>
           <Pie data={[{ v: value }, { v: 100 - value }]} dataKey="v" innerRadius="72%" outerRadius="100%" startAngle={90} endAngle={-270} stroke="none" isAnimationActive={false}>
-            <Cell fill={rate === null ? "hsl(var(--muted))" : INK.neutral} />
+            <Cell fill={rate === null ? "hsl(var(--muted))" : "hsl(var(--muted-foreground))"} />
             <Cell fill="hsl(var(--muted))" />
           </Pie>
         </PieChart>
