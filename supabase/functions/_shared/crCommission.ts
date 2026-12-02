@@ -153,9 +153,15 @@ export function buildCommission(input: {
         continue;
       }
       // Card and boleto: month by month, following each payment received.
-      for (const { f, day } of paid) {
+      // A sale split on the card is marked paid in full on the purchase day: each instalment then counts on its own due date.
+      const sameDay = new Map<string, number>();
+      for (const { day } of paid) sameDay.set(day, (sameDay.get(day) ?? 0) + 1);
+      for (const { f, day: paidDay } of paid) {
         const key = `${prefix}${f.id}`;
         if (frozenKeys.has(key) || !f.amountCents) continue;
+        const due = payDay(f.dueDate);
+        const day = (sameDay.get(paidDay) ?? 0) > 1 && due && due > paidDay ? due : paidDay;
+        if (day > today) continue;
         const own = contractMethod.source === "gestao" ? null : methodFromProvider(f.paymentMethod);
         drafts.push({
           ...common, chargeKey: key, competenceMonth: openMonth(recipient.key, day.slice(0, 7)), paidOn: day,

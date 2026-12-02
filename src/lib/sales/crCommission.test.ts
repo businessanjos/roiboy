@@ -52,6 +52,16 @@ describe("comissão das assinaturas do CR", () => {
     expect(resolveMethod({ kind: "anual", source: "rykapay", provider: "pix", override: "boleto" })).toEqual({ method: "boleto", source: "gestao" });
   });
 
+  it("cartão parcelado quitado no dia da compra traz só a parcela do mês, não todas", () => {
+    const paidUpFront = (id: string, due: string) => ({ id, amountCents: 250000, dueDate: due, paidAt: "2026-11-13", situation: "pago" });
+    const sale = annual("s1", [paidUpFront("p1", "2026-11-13"), paidUpFront("p2", "2026-12-13"), paidUpFront("p3", "2027-01-13")], 3000000);
+    const input = { portfolio: portfolio([clinic("d1", "Ana", [sale])]), dealMethods: { d1: "cartao_credito" } };
+    const now = buildCommission({ ...input, today: TODAY }).entries;
+    expect(now.map(e => [e.competenceMonth, e.paidOn, e.baseCents])).toEqual([["2026-11", "2026-11-13", 250000]]);
+    const later = buildCommission({ ...input, today: "2026-12-13" }).entries;
+    expect(later.map(e => e.competenceMonth)).toEqual(["2026-11", "2026-12"]);
+  });
+
   it(`meses antes de ${CR_COMMISSION_START} ficam arquivados`, () => {
     const c = monthly("m1", [inv("i1", "2026-10-10", 250000), inv("i2", "2026-11-10", 250000)]);
     const { periods } = buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [c])]), today: TODAY });
