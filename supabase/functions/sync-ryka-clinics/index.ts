@@ -10,6 +10,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { canonicalEmail } from "../_shared/email-normalize.ts";
 import { phoneCoreKey } from "../_shared/phone-normalize.ts";
+import { addToIndex, pickBestClinic, rykaClinicId, type RykaClinic } from "./match.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -88,6 +89,9 @@ Deno.serve(async (req) => {
   const isCron = !!(CRON_SECRET && cronHeader && cronHeader === CRON_SECRET);
 
   const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+  // { "dry_run": true } calcula os vínculos e devolve as trocas sem gravar nada.
+  let dryRun = false;
+  try { const body = await req.json(); dryRun = body?.dry_run === true; } catch { /* sem corpo */ }
 
   let accountIds: string[] = [];
   let triggeredBy: string | null = null;
@@ -150,28 +154,44 @@ Deno.serve(async (req) => {
   }
 
   // 2) Indexar por email / telefone
-  const byEmail = new Map<string, any>();
-  const byPhone = new Map<string, any>();
-  const byDoc = new Map<string, any>();
+  // Uma chave pode ter mais de um cadastro (antigo desativado + o real): guardamos
+  // todos e a escolha fica com pickBestClinic (ativa e com acesso mais recente).
+  const byEmail = new Map<string, RykaClinic[]>();
+  const byPhone = new Map<string, RykaClinic[]>();
+  const byDoc = new Map<string, RykaClinic[]>();
+  const lastLoginOf = (c: RykaClinic) => {
+    const id = rykaClinicId(c);
+    return (id ? usageByClinic.get(id)?.last_login_at : null) ?? c?.last_login_at ?? null;
+  };
   const docKey = (v: any) => { const d = String(v || "").replace(/\D/g, ""); return d.length >= 11 ? d : null; };
   for (const c of rykaList) {
-    const dk = docKey(c?.cnpj);
-    if (dk) byDoc.set(dk, c);
-    const e = canonicalEmail(c?.email);
-    if (e) byEmail.set(e, c);
-    const k = phoneCoreKey(c?.phone);
-    if (k) byPhone.set(k, c);
+    addToIndex(byDoc, docKey(c?.cnpj), c);
+    addToIndex(byEmail, canonicalEmail(c?.email), c);
+    addToIndex(byPhone, phoneCoreKey(c?.phone), c);
   }
 
   const ELIGIBLE = ["mentoring", "club", "conselho de anjo", "ryka", "mvp", "private"];
   const totals = { matched: 0, inserted: 0, updated: 0, unmatched: 0 };
+  // Clientes cujo vínculo mudou de clínica nesta rodada (auditoria no retorno e no log).
+  const relinked: Record<string, unknown>[] = [];
 
   for (const accountId of accountIds) {
     // 3) Clientes elegíveis da conta
-    const { data: clients, error: clErr } = await admin
-      .from("clients")
-      .select("id, account_id, full_name, emails, phone_e164, cpf, cnpj, client_products(products(name))")
-      .eq("account_id", accountId);
+    // Lido em páginas: a leitura simples devolve no máximo 1000 linhas e deixava
+    // de fora parte da carteira.
+    const clients: any[] = [];
+    let clErr: { message: string } | null = null;
+    for (let from = 0; ; from += 1000) {
+      const { data: page, error } = await admin
+        .from("clients")
+        .select("id, account_id, full_name, emails, phone_e164, cpf, cnpj, client_products(products(name))")
+        .eq("account_id", accountId)
+        .order("id", { ascending: true })
+        .range(from, from + 999);
+      if (error) { clErr = error; break; }
+      clients.push(...(page || []));
+      if (!page || page.length < 1000) break;
+    }
     if (clErr) { console.error("[sync-ryka-clinics] clients err", accountId, clErr.message); continue; }
 
     const eligible = (clients || []).filter((c: any) =>
@@ -206,20 +226,35 @@ Deno.serve(async (req) => {
         : (c.emails ? [c.emails] : []);
       let rykaMatch: any = null;
       let matchedBy: string | null = null;
-      for (const e of emails) {
-        const ce = canonicalEmail(e);
-        if (ce && byEmail.has(ce)) { rykaMatch = byEmail.get(ce); matchedBy = "email"; break; }
-      }
-      if (!rykaMatch) {
-        const k = phoneCoreKey(c.phone_e164);
-        if (k && byPhone.has(k)) { rykaMatch = byPhone.get(k); matchedBy = "phone"; }
-      }
-      if (!rykaMatch) {
-        for (const d of [c.cnpj, c.cpf]) { const k = docKey(d); if (k && byDoc.has(k)) { rykaMatch = byDoc.get(k); matchedBy = "document"; break; } }
-      }
+      // Junta os cadastros achados por qualquer chave e escolhe um só.
+      const found = new Map<string, { clinic: RykaClinic; via: string; strength: number }>();
+      const collect = (cands: RykaClinic[] | undefined, via: string, strength: number) => {
+        for (const cl of cands || []) {
+          const id = rykaClinicId(cl);
+          if (id && !found.has(id)) found.set(id, { clinic: cl, via, strength });
+        }
+      };
+      for (const e of emails) { const ce = canonicalEmail(e); if (ce) collect(byEmail.get(ce), "email", 3); }
+      { const k = phoneCoreKey(c.phone_e164); if (k) collect(byPhone.get(k), "phone", 2); }
+      for (const d of [c.cnpj, c.cpf]) { const k = docKey(d); if (k) collect(byDoc.get(k), "document", 1); }
+      const currentClinicId = existingByClient.get(c.id)?.ryka_response?.clinic_id ?? null;
+      rykaMatch = pickBestClinic([...found.values()].map((f) => f.clinic), {
+        lastLoginOf,
+        strengthOf: (cl) => found.get(rykaClinicId(cl)!)?.strength ?? 0,
+        currentClinicId,
+        activityOf: (cl) => {
+          const u = usageByClinic.get(rykaClinicId(cl)!);
+          return (Number(u?.active_users_30d) || 0) * 1000 + (Number(u?.leads_30d) || 0) + (Number(u?.appointments_30d) || 0);
+        },
+        clientDocs: [c.cnpj, c.cpf],
+      });
+      if (rykaMatch) matchedBy = found.get(rykaClinicId(rykaMatch)!)?.via ?? null;
       if (!rykaMatch) { totals.unmatched += 1; continue; }
 
-      const rykaClinicId = rykaMatch.clinic_id ?? rykaMatch.id ?? null;
+      const matchedClinicId = rykaMatch.clinic_id ?? rykaMatch.id ?? null;
+      if (currentClinicId && matchedClinicId && String(currentClinicId) !== String(matchedClinicId)) {
+        relinked.push({ client_id: c.id, client: c.full_name, from: String(currentClinicId), to: String(matchedClinicId), to_name: rykaMatch.name ?? null, matched_by: matchedBy });
+      }
       const rykaStatus = rykaMatch.status ?? (typeof rykaMatch.is_active === "boolean" ? (rykaMatch.is_active ? "active" : "inactive") : null);
 
       totals.matched += 1;
@@ -238,7 +273,7 @@ Deno.serve(async (req) => {
         ryka_response: {
           source: "sync-ryka-clinics",
           matched_by: matchedBy,
-          clinic_id: rykaClinicId,
+          clinic_id: matchedClinicId,
           ryka_status: rykaStatus,
           last_login_at: rykaMatch.last_login_at ?? null,
           created_at: rykaMatch.created_at ?? null,
@@ -247,11 +282,11 @@ Deno.serve(async (req) => {
         triggered_by: triggeredBy,
       };
 
-      const usage = rykaClinicId ? usageByClinic.get(String(rykaClinicId)) : null;
+      const usage = matchedClinicId ? usageByClinic.get(String(matchedClinicId)) : null;
       if (usage) {
         const n = (v: any) => (typeof v === "number" ? v : v == null ? null : Number(v) || 0);
         usageRows.push({
-          account_id: c.account_id, client_id: c.id, clinic_id: String(rykaClinicId),
+          account_id: c.account_id, client_id: c.id, clinic_id: String(matchedClinicId),
           last_login_at: usage.last_login_at ?? rykaMatch.last_login_at ?? null,
           active_users_7d: n(usage.active_users_7d), active_users_30d: n(usage.active_users_30d), users_total: n(usage.users_total),
           leads_7d: n(usage.leads_7d), leads_30d: n(usage.leads_30d), appointments_30d: n(usage.appointments_30d), consultations_30d: n(usage.consultations_30d),
@@ -268,6 +303,7 @@ Deno.serve(async (req) => {
       }
     }
 
+    if (dryRun) { totals.inserted += toInsert.length; totals.updated += toUpdate.length; continue; }
     if (toInsert.length) {
       const { error: insErr } = await admin.from("client_ryka_provisions").insert(toInsert);
       if (insErr) { console.error("[sync-ryka-clinics] insert err", accountId, insErr.message); continue; }
@@ -279,7 +315,8 @@ Deno.serve(async (req) => {
     }
   }
 
-  if (usageRows.length) {
+  if (relinked.length) console.log("[sync-ryka-clinics] vínculos trocados", JSON.stringify(relinked));
+  if (usageRows.length && !dryRun) {
     const { error: uErr } = await admin.from("client_ryka_usage_daily").upsert(usageRows, { onConflict: "client_id,snapshot_date" });
     if (uErr) console.error("[sync-ryka-clinics] usage upsert", uErr.message);
   }
@@ -288,6 +325,8 @@ Deno.serve(async (req) => {
     usage_status: usageStatus,
     usage_saved: usageRows.length,
     success: true,
+    dry_run: dryRun,
+    relinked,
     mode: isCron ? "cron" : "user",
     ryka_total: rykaList.length,
     accounts_processed: accountIds.length,
