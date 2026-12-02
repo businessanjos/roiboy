@@ -145,9 +145,11 @@ export const RULER_PRESETS: Array<{ id: string; label: string; steps: RulerTempl
 export function useZappRulers(
   sectorId?: string | null,
   /** `withContactExtras`: só a tela de réguas precisa dos cadastros para a busca. */
-  options: { withContactExtras?: boolean } = {},
+  options: { withContactExtras?: boolean; templatesOnly?: boolean } = {},
 ) {
   const withContactExtras = !!options.withContactExtras;
+  /** `templatesOnly`: o diálogo de iniciar régua só precisa dos modelos, não das réguas em andamento. */
+  const templatesOnly = !!options.templatesOnly;
   const { currentUser } = useCurrentUser();
   const accountId = currentUser?.account_id;
 
@@ -181,7 +183,7 @@ export function useZappRulers(
 
       const [tplRes, enrRes] = await Promise.all([
         sectorId ? tplQuery.or(`sector_id.eq.${sectorId},sector_id.is.null`) : tplQuery,
-        fetchAllRows(buildEnrQuery),
+        templatesOnly ? Promise.resolve({ data: [], error: null }) : fetchAllRows(buildEnrQuery),
       ]);
 
       if (tplRes.error) throw tplRes.error;
@@ -205,7 +207,7 @@ export function useZappRulers(
     } finally {
       if (!opts?.silent) setLoading(false);
     }
-  }, [accountId, sectorId]);
+  }, [accountId, sectorId, templatesOnly]);
 
   useEffect(() => {
     fetchAll();

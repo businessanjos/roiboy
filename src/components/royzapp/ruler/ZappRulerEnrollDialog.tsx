@@ -35,6 +35,8 @@ interface ZappRulerEnrollDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   templates: RulerTemplate[];
+  /** Enquanto os modelos carregam, mostra espera em vez de "nenhum modelo". */
+  loadingTemplates?: boolean;
   sectorId?: string | null;
   integrationId?: string | null;
   conversationId?: string | null;
@@ -50,6 +52,7 @@ export function ZappRulerEnrollDialog({
   open,
   onOpenChange,
   templates,
+  loadingTemplates = false,
   sectorId,
   integrationId,
   conversationId,
@@ -331,7 +334,12 @@ export function ZappRulerEnrollDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {activeTemplates.length === 0 ? (
+        {activeTemplates.length === 0 && loadingTemplates ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Carregando os modelos de régua…
+          </p>
+        ) : activeTemplates.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Nenhum modelo de régua ativo neste setor. Crie um modelo na aba Régua.
           </p>

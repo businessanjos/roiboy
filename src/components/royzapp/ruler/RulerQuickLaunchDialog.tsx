@@ -47,7 +47,7 @@ interface DealOption {
 
 export function RulerQuickLaunchDialog({ open, onOpenChange, sectorId = "vendas" }: RulerQuickLaunchDialogProps) {
   const { currentUser } = useCurrentUser();
-  const { templates, saveTemplate, deleteTemplate } = useZappRulers(sectorId);
+  const { templates, loading: loadingTemplates, saveTemplate, deleteTemplate } = useZappRulers(sectorId);
 
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -303,6 +303,7 @@ export function RulerQuickLaunchDialog({ open, onOpenChange, sectorId = "vendas"
           if (!v) onOpenChange(false);
         }}
         templates={templates}
+        loadingTemplates={loadingTemplates}
         sectorId={sectorId}
         contactName={selected?.name}
         contactPhone={selected?.phone}

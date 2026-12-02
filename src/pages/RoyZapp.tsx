@@ -1082,7 +1082,7 @@ export default function RoyZapp() {
   const [sequencesDialogOpen, setSequencesDialogOpen] = useState(false);
   const { enabled: keepFirstNameTitle } = useZappFirstNameTitle();
   const [rulerEnrollOpen, setRulerEnrollOpen] = useState(false);
-  const { templates: rulerTemplates, fetchAll: refetchRulers } = useZappRulers(selectedSectorId);
+  const { templates: rulerTemplates, loading: rulerTemplatesLoading, fetchAll: refetchRulers } = useZappRulers(selectedSectorId);
   const [multiSendInProgress, setMultiSendInProgress] = useState(false);
 
   // Monta o texto de itens que viram mensagem de texto (texto, link, lista, template)
@@ -2457,6 +2457,7 @@ export default function RoyZapp() {
         open={rulerEnrollOpen}
         onOpenChange={setRulerEnrollOpen}
         templates={rulerTemplates}
+        loadingTemplates={rulerTemplatesLoading}
         sectorId={selectedSectorId}
         integrationId={selectedConversation?.zapp_conversation?.integration_id || selectedIntegrationId}
         conversationId={selectedConversation?.zapp_conversation?.id || selectedConversation?.zapp_conversation_id}

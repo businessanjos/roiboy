@@ -29,12 +29,13 @@ function RulerEnrollLoader(props: {
   clientId?: string | null;
   leadId?: string | null;
 }) {
-  const { templates } = useZappRulers(props.sectorId ?? "vendas");
+  const { templates, loading } = useZappRulers(props.sectorId ?? "vendas", { templatesOnly: true });
   return (
     <ZappRulerEnrollDialog
       open={props.open}
       onOpenChange={props.onOpenChange}
       templates={templates}
+      loadingTemplates={loading}
       sectorId={props.sectorId ?? "vendas"}
       contactName={props.contactName}
       contactPhone={props.contactPhone}
