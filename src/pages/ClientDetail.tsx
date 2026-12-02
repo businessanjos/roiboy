@@ -2095,7 +2095,21 @@ export default function ClientDetail() {
                 <ClientOverdueBadge clientId={client.id} />
                 <ContractRenewalBadge clientId={client.id} />
               </h1>
-              
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2"
+                    aria-label="Editar cadastro"
+                    onClick={openEditInfoDialog}
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Editar cadastro</TooltipContent>
+              </Tooltip>
 
               <Button
                 variant="outline"
