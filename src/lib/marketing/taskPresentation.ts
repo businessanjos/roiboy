@@ -65,3 +65,15 @@ export function taskBoardItems(tasks: MarketingTask[], separators: TaskSeparator
   }
   return items;
 }
+/** Request date = when the task was created, shown as the Brasília calendar day (and time in the long form). */
+export function taskRequestedLabel(createdAt: string | null | undefined, long = false, now: Date = new Date()): string | null {
+  const date = createdAt ? new Date(createdAt) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const parts = (value: Date) => Object.fromEntries(new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(value).map((part) => [part.type, part.value]));
+  const p = parts(date);
+  if (long) return `${p.day}/${p.month}/${p.year} às ${p.hour}:${p.minute}`;
+  const month = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][Number(p.month) - 1];
+  return p.year === parts(now).year ? `${p.day} ${month}` : `${p.day} ${month} ${p.year}`;
+}

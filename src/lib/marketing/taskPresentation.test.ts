@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MarketingTask, MediaAttachment } from "@/hooks/useMarketingTasks";
 import { taskCopyDraft } from "./taskDetails";
-import { TASK_FILE_MAX_BYTES, taskFileError, taskFileType, attachmentKey, readTaskCover, writeTaskCover, taskBoardItems, taskPersonPresentation } from "./taskPresentation";
+import { TASK_FILE_MAX_BYTES, taskFileError, taskFileType, attachmentKey, readTaskCover, writeTaskCover, taskBoardItems, taskPersonPresentation, taskRequestedLabel } from "./taskPresentation";
 
 describe("Identidade pessoal na apresentação das tarefas", () => {
   it("reconhece a pessoa logada tanto como responsável quanto como solicitante pelo ID do cadastro", () => {
@@ -67,5 +67,17 @@ describe("Separadores não são tarefas", () => {
   it("cartão filtrado ou removido deixa o separador no fim da etapa, sem duplicar", () => {
     const separators = [{ id: "s", title: "Campanha", account_id: "account", column_id: "column", before_task_id: "hidden", display_order: 0 }];
     expect(taskBoardItems([{ id: "a" }] as MarketingTask[], separators).map((item) => item.id)).toEqual(["a", "separator:s"]);
+  });
+});
+describe("Data em que a demanda foi solicitada", () => {
+  const now = new Date("2026-12-02T14:00:00Z");
+  it("usa o dia de Brasília em que a tarefa foi criada", () => {
+    expect(taskRequestedLabel("2026-11-26T01:30:00Z", false, now)).toBe("25 nov");
+    expect(taskRequestedLabel("2026-11-25T19:16:00Z", true, now)).toBe("25/11/2026 às 16:16");
+  });
+  it("mostra o ano quando a solicitação é de outro ano e nada quando não há data", () => {
+    expect(taskRequestedLabel("2025-02-06T15:00:00Z", false, now)).toBe("06 fev 2025");
+    expect(taskRequestedLabel(null, false, now)).toBeNull();
+    expect(taskRequestedLabel("x", false, now)).toBeNull();
   });
 });

@@ -49,7 +49,7 @@ import { TaskDeliveryDate } from "./TaskDeliveryDate";
 import { taskDescriptionContent, readTaskMarkerColors, writeTaskDescription } from "@/lib/marketing/taskDescription";
 import type { JSONContent } from "@tiptap/react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
-import { attachmentKey, readTaskCover, writeTaskCover, TASK_FILES_BUCKET, type TaskCover } from "@/lib/marketing/taskPresentation";
+import { attachmentKey, readTaskCover, writeTaskCover, TASK_FILES_BUCKET, taskRequestedLabel, type TaskCover } from "@/lib/marketing/taskPresentation";
 import { TaskRecurrenceEditor } from "./TaskRecurrenceEditor";
 import { readTaskRecurrence, recurrenceDate, type TaskRecurrence } from "@/lib/marketing/taskRecurrence";
 
@@ -322,6 +322,7 @@ export function MarketingTaskDialog({
                     }
                   }} disabled={blocked} aria-invalid={!!dueTime && !validDeliveryTime(dueTime)} />
                 </div></div>
+                {isEditing && taskRequestedLabel(existingTask?.created_at, true) && <p className="text-xs text-muted-foreground">Solicitada em <span className="text-foreground">{taskRequestedLabel(existingTask?.created_at, true)}</span></p>}
                 </div>
               </div>
               <TaskRecurrenceEditor value={recurrence} onChange={(rule) => {
