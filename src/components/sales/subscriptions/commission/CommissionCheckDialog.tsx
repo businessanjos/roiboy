@@ -21,9 +21,9 @@ const TONE: Record<InstallmentStatus, string> = {
 const GRID = "grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-3 px-4 sm:grid-cols-[minmax(0,1fr)_6.5rem_7.5rem_7rem] sm:px-6";
 
 /** Resultado do botão Apurar: cada parcela do período com a situação que o RykaPay informou agora. Só leitura. */
-export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, today, running, error, partial, onRetry, onOpenDeal }: {
+export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, today, running, error, partial, hasCachedData, onRetry, onOpenDeal }: {
   open: boolean; onOpenChange: (open: boolean) => void; rows: InstallmentCheck[]; periodLabel: string; today: string;
-  running: boolean; error: string | null; partial: boolean; onRetry: () => void; onOpenDeal: (dealId: string) => void;
+  running: boolean; error: string | null; partial: boolean; hasCachedData: boolean; onRetry: () => void; onOpenDeal: (dealId: string) => void;
 }) {
   const [status, setStatus] = useState<"todas" | InstallmentStatus>("todas");
   const [search, setSearch] = useState("");
@@ -40,7 +40,7 @@ export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, t
       && words.every(w => normalize(`${r.clinicName} ${r.recipientName}`).includes(w)));
   }, [rows, status, search]);
   const unpaid = counts.em_atraso + counts.cancelada;
-  const done = !running && !error;
+  const showResults = hasCachedData || (!running && !error);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -55,7 +55,7 @@ export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, t
           </div>
         </DialogHeader>
 
-        {running && (
+        {running && !hasCachedData && (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center" role="status">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             <p className="text-sm font-medium">Consultando o RykaPay</p>
@@ -63,7 +63,7 @@ export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, t
           </div>
         )}
 
-        {!running && error && (
+        {!running && error && !hasCachedData && (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center" role="alert">
             <AlertTriangle className="h-6 w-6 text-muted-foreground" strokeWidth={1.5} />
             <p className="max-w-sm text-sm">{error}</p>
@@ -71,16 +71,28 @@ export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, t
           </div>
         )}
 
-        {done && (
+        {showResults && (
           <>
             <div className="shrink-0 space-y-3 border-b bg-muted/20 px-4 py-3 sm:px-6">
-              {partial && (
+              {running && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  Buscando novidades no RykaPay. A última leitura continua visível.
+                </p>
+              )}
+              {!running && error && (
+                <p className="flex items-start gap-2 text-sm text-destructive" role="alert">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
+                  {error} A última leitura foi mantida; a apuração não foi alterada.
+                </p>
+              )}
+              {!running && !error && partial && (
                 <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
                   O RykaPay não respondeu tudo nesta consulta, então a apuração não foi alterada e a lista abaixo pode estar incompleta. Confira de novo em instantes.
                 </p>
               )}
-              {!partial && rows.length > 0 && (
+              {!running && !error && !partial && rows.length > 0 && (
                 <p className="text-sm">
                   {unpaid === 0
                     ? <><span className="font-medium">Nenhuma parcela em atraso ou cancelada.</span> <span className="text-muted-foreground">A apuração foi atualizada com esta consulta.</span></>
@@ -139,7 +151,7 @@ export function CommissionCheckDialog({ open, onOpenChange, rows, periodLabel, t
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
           <Button variant="outline" className="h-11 sm:h-9" onClick={onRetry} disabled={running}>
-            <RefreshCw className="h-4 w-4" strokeWidth={1.5} /> {error ? "Tentar de novo" : "Conferir de novo"}
+            <RefreshCw className={cn("h-4 w-4", running && "animate-spin")} strokeWidth={1.5} /> {running ? "Atualizando" : error ? "Tentar de novo" : "Conferir de novo"}
           </Button>
           <Button className="h-11 sm:h-9" onClick={() => onOpenChange(false)}>Fechar</Button>
         </div>

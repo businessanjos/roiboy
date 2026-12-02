@@ -135,7 +135,7 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
   const oneMonth = filters.month !== "todos";
   const periodLabel = oneMonth ? monthLongLabel(filters.month) : "todo o período";
 
-  // Conferência parcela a parcela: só é montada com a janela aberta, sobre a leitura que acabou de chegar.
+  // Reutiliza a última leitura guardada da carteira enquanto o RykaPay atualiza em segundo plano.
   const installments = useMemo(() => {
     if (!checkOpen || !portfolio) return [];
     const all = listInstallments({ portfolio, today, assignments: assignmentMap(commissions.assignments, commissions.sellers) });
@@ -457,6 +457,7 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
 
       {canManage && (
         <CommissionCheckDialog open={checkOpen} onOpenChange={setCheckOpen} rows={installments} periodLabel={periodLabel} today={today}
+          hasCachedData={Boolean(portfolio)}
           running={commissions.check.isPending} error={commissions.check.isError ? (commissions.check.error as Error).message : null}
           partial={commissions.check.data?.partial === true} onRetry={runCheck} onOpenDeal={onOpenDeal} />
       )}
