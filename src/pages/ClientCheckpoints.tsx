@@ -104,8 +104,7 @@ export default function ClientCheckpoints() {
   const rows = useMemo(() => {
     return data
       .map((r) => {
-        // Toda conversa com o cliente vale como checkpoint: usamos a última
-        // interação (checkpoint, contato registrado ou conversa no RoyZapp).
+        // Mesma referência da ficha: contato registrado ou conversa de CS, nunca Comercial.
         const interactionAt = r.last_interaction_at ?? r.last_checkpoint_at;
         const days = daysSince(interactionAt);
         return {

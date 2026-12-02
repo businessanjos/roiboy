@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { fetchAllRows } from "@/lib/fetchAllRows";
+import { fetchCsCheckpointActivity, latestCheckpointInteraction } from "@/lib/cs/checkpointActivity";
 import type {
   ClientCheckin,
   CheckinChannel,
@@ -75,7 +76,7 @@ export interface CheckpointRow {
   last_checkpoint_at: string | null;
   last_contact_at: string | null;
   last_summary: string | null;
-  /** Última interação real: checkpoint, contato registrado ou conversa no RoyZapp. */
+  /** Última interação real: checkpoint, contato registrado ou conversa de CS no RoyZapp. */
   last_interaction_at: string | null;
 }
 
@@ -88,9 +89,11 @@ export function useCheckpointsPanel() {
   const { currentUser } = useCurrentUser();
 
   return useQuery({
-    queryKey: ["checkpoints-panel", currentUser?.account_id],
+    queryKey: ["checkpoints-panel", currentUser?.account_id, "cs-only"],
     enabled: !!currentUser?.account_id,
     queryFn: async (): Promise<CheckpointRow[]> => {
+      const accountId = currentUser?.account_id;
+      if (!accountId) return [];
       // Carga completa (sem teto de páginas): erro em qualquer lote propaga.
       const byId = new Map<string, any>();
       const { data: contractRows, error: contractsError } = await fetchAllRows<any>((from, to) =>
@@ -99,7 +102,7 @@ export function useCheckpointsPanel() {
           .select(
             "id, client_id, product_id, start_date, end_date, product:products(name), client:clients!inner(id, full_name, status, consultant:users!clients_responsible_user_id_fkey(name))",
           )
-          .eq("account_id", currentUser!.account_id)
+          .eq("account_id", accountId)
           .eq("status", "active")
           .order("id", { ascending: true })
           .range(from, to),
@@ -112,7 +115,7 @@ export function useCheckpointsPanel() {
         supabase
           .from("client_contracts")
           .select("id, client_id, product_id, start_date")
-          .eq("account_id", currentUser!.account_id)
+          .eq("account_id", accountId)
           .in("status", ["cancelled", "dropout_7d"])
           .order("id", { ascending: true })
           .range(from, to),
@@ -148,7 +151,7 @@ export function useCheckpointsPanel() {
         supabase
           .from("client_checkins")
           .select("client_id, happened_at, kind, summary")
-          .eq("account_id", currentUser!.account_id)
+          .eq("account_id", accountId)
           .order("happened_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to)
@@ -167,28 +170,13 @@ export function useCheckpointsPanel() {
         }
       }
 
-      // Última atividade viva (conversas do RoyZapp + check-ins): toda conversa
-      // com o cliente conta como interação/checkpoint.
-      const liveActivity = new Map<string, string>();
-      const { data: live, error: lErr } = await supabase.rpc("client_last_live_activity");
-      if (lErr) throw lErr;
-      for (const row of (live || []) as any[]) {
-        if (!row?.client_id || !row?.last_at) continue;
-        const at = String(row.last_at);
-        if (at.startsWith("1970")) continue;
-        liveActivity.set(row.client_id, at);
-      }
-
-      const maxDate = (...values: (string | null | undefined)[]) => {
-        const valid = values.filter(Boolean) as string[];
-        if (valid.length === 0) return null;
-        return valid.reduce((a, b) => (new Date(a) > new Date(b) ? a : b));
-      };
+      // A mesma fonte de CS da ficha, sem conversas do Comercial ou atividade genérica.
+      const liveActivity = await fetchCsCheckpointActivity(accountId);
 
       return (clients || []).map((c: any) => {
         const contact = lastContact.get(c.id)?.at ?? null;
         const live = liveActivity.get(c.id) ?? null;
-        const interaction = maxDate(lastCheckpoint.get(c.id) ?? null, contact, live);
+        const interaction = latestCheckpointInteraction(lastCheckpoint.get(c.id), contact, live);
         return {
           client_id: c.id,
           full_name: c.full_name,

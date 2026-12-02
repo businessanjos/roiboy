@@ -10,6 +10,8 @@ import { CalendarCheck, Plus, Sparkles, ArrowDownLeft, ArrowUpRight, Loader2, Fi
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useClientCheckins } from "@/hooks/useClientCheckins";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { fetchCsCheckpointActivity, latestCheckpointInteraction } from "@/lib/cs/checkpointActivity";
 import { ClientCheckinDialog } from "./ClientCheckinDialog";
 import { ClientCheckinsReportDialog } from "./ClientCheckinsReportDialog";
 import { CheckinsTimeline } from "./CheckinsTimeline";
@@ -27,6 +29,7 @@ interface Props {
 }
 
 export function ClientCheckinsCard({ clientId, clientName, onSaved }: Props) {
+  const { currentUser } = useCurrentUser();
   const { data: checkins = [], isLoading, refetch } = useClientCheckins(clientId);
   const [open, setOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -65,41 +68,22 @@ export function ClientCheckinsCard({ clientId, clientName, onSaved }: Props) {
     }
   };
 
-  // Qualquer interação conta: checkpoint, contato registrado ou a última
-  // mensagem no RoyZapp (da equipe ou do cliente), mesmo sem resposta.
+  // Contatos registrados e mensagens de CS contam; Comercial nunca reinicia o prazo.
   const lastCheckpoint = useMemo(
     () => checkins.find((c) => c.kind === "checkpoint")?.happened_at ?? null,
     [checkins]
   );
   const lastContact = useMemo(() => checkins[0]?.happened_at ?? null, [checkins]);
   const { data: lastMessageAt = null } = useQuery({
-    queryKey: ["client-last-message", clientId],
+    queryKey: ["client-last-message", currentUser?.account_id, clientId, "cs-only"],
     queryFn: async () => {
-      const { data: convs, error } = await supabase
-        .from("zapp_conversations")
-        .select("id")
-        .eq("client_id", clientId)
-        .limit(200);
-      if (error) throw error;
-      const ids = (convs || []).map((c: any) => c.id);
-      if (ids.length === 0) return null;
-      const { data: msg, error: mErr } = await (supabase as any)
-        .from("zapp_messages")
-        .select("sent_at")
-        .in("zapp_conversation_id", ids)
-        .order("sent_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (mErr) throw mErr;
-      return (msg as any)?.sent_at ?? null;
+      const accountId = currentUser?.account_id;
+      if (!accountId) return null;
+      return (await fetchCsCheckpointActivity(accountId, clientId)).get(clientId) ?? null;
     },
-    enabled: !!clientId,
+    enabled: !!clientId && !!currentUser?.account_id,
   });
-  const referenceAt = useMemo(() => {
-    const vals = [lastCheckpoint, lastContact, lastMessageAt].filter(Boolean) as string[];
-    if (!vals.length) return null;
-    return vals.reduce((a, b) => (new Date(a) > new Date(b) ? a : b));
-  }, [lastCheckpoint, lastContact, lastMessageAt]);
+  const referenceAt = latestCheckpointInteraction(lastCheckpoint, lastContact, lastMessageAt);
   const state = getCheckpointState(referenceAt);
 
 
