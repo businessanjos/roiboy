@@ -7180,6 +7180,264 @@ export type Database = {
           },
         ]
       }
+      cr_commission_assignments: {
+        Row: {
+          account_id: string
+          created_at: string
+          deal_id: string
+          external_seller_id: string | null
+          id: string
+          payment_method: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          deal_id: string
+          external_seller_id?: string | null
+          id?: string
+          payment_method?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          deal_id?: string
+          external_seller_id?: string | null
+          id?: string
+          payment_method?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cr_commission_assignments_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cr_commission_assignments_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cr_commission_assignments_external_seller_id_fkey"
+            columns: ["external_seller_id"]
+            isOneToOne: false
+            referencedRelation: "cr_commission_sellers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cr_commission_entries: {
+        Row: {
+          account_id: string
+          base_cents: number
+          charge_key: string
+          clinic_name: string
+          commission_cents: number
+          competence_month: string
+          contract_kind: string | null
+          created_at: string
+          deal_id: string | null
+          id: string
+          is_external: boolean
+          kind: string
+          method_source: string
+          paid_on: string | null
+          payment_method: string
+          rate_percent: number
+          recipient_key: string
+          recipient_name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          base_cents: number
+          charge_key: string
+          clinic_name: string
+          commission_cents: number
+          competence_month: string
+          contract_kind?: string | null
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          is_external?: boolean
+          kind?: string
+          method_source?: string
+          paid_on?: string | null
+          payment_method: string
+          rate_percent: number
+          recipient_key: string
+          recipient_name: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          base_cents?: number
+          charge_key?: string
+          clinic_name?: string
+          commission_cents?: number
+          competence_month?: string
+          contract_kind?: string | null
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          is_external?: boolean
+          kind?: string
+          method_source?: string
+          paid_on?: string | null
+          payment_method?: string
+          rate_percent?: number
+          recipient_key?: string
+          recipient_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cr_commission_entries_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cr_commission_entries_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cr_commission_periods: {
+        Row: {
+          account_id: string
+          active_clinics: number
+          approved_at: string | null
+          approved_by: string | null
+          base_cents: number
+          commission_cents: number
+          created_at: string
+          id: string
+          is_external: boolean
+          month: string
+          note: string | null
+          paid_at: string | null
+          paid_by: string | null
+          rate_percent: number
+          recipient_key: string
+          recipient_name: string
+          reconciled_at: string | null
+          reconciled_by: string | null
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          active_clinics?: number
+          approved_at?: string | null
+          approved_by?: string | null
+          base_cents?: number
+          commission_cents?: number
+          created_at?: string
+          id?: string
+          is_external?: boolean
+          month: string
+          note?: string | null
+          paid_at?: string | null
+          paid_by?: string | null
+          rate_percent?: number
+          recipient_key: string
+          recipient_name: string
+          reconciled_at?: string | null
+          reconciled_by?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          active_clinics?: number
+          approved_at?: string | null
+          approved_by?: string | null
+          base_cents?: number
+          commission_cents?: number
+          created_at?: string
+          id?: string
+          is_external?: boolean
+          month?: string
+          note?: string | null
+          paid_at?: string | null
+          paid_by?: string | null
+          rate_percent?: number
+          recipient_key?: string
+          recipient_name?: string
+          reconciled_at?: string | null
+          reconciled_by?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cr_commission_periods_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cr_commission_sellers: {
+        Row: {
+          account_id: string
+          contact: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          contact?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          contact?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cr_commission_sellers_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cs_goal_notification_settings: {
         Row: {
           account_id: string
@@ -32567,6 +32825,14 @@ export type Database = {
       }
       contract_is_mvp: { Args: { _contract_id: string }; Returns: boolean }
       convert_lead_to_client: { Args: { p_lead_id: string }; Returns: string }
+      cr_commission_apply: {
+        Args: { _account_id: string; _entries: Json; _periods: Json }
+        Returns: Json
+      }
+      cr_commission_set_status: {
+        Args: { _action: string; _note?: string; _period_id: string }
+        Returns: string
+      }
       cs_clinic_goal_state: {
         Args: { _near_percent: number; _payload: Json; _revenue: number }
         Returns: number

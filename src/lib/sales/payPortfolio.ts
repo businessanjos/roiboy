@@ -2,10 +2,11 @@
  * Números do painel "Assinaturas" de Vendas. Tudo sai da leitura do RykaPay
  * (PayPortfolio); nenhum valor digitado no ROY entra aqui.
  */
-import { hasPaidInvoice } from "../../../supabase/functions/_shared/rykaPayPortfolio";
+import { addMonths, annualEnd, cancelDay, isLiveOn, monthEnd, payDay, recurring, startDay } from "../../../supabase/functions/_shared/rykaPayPortfolio";
 import type { PayPortfolio, PortfolioClinic, PortfolioContract, PortfolioInvoice } from "../../../supabase/functions/_shared/rykaPayPortfolio";
 
 export type { PayPortfolio, PortfolioClinic, PortfolioContract };
+export { addMonths, cancelDay, isLiveOn, payDay };
 
 /**
  * Ganhos de CR que ainda pedem ação em "Pagamentos sem dono": sem pagamento localizado
@@ -13,22 +14,6 @@ export type { PayPortfolio, PortfolioClinic, PortfolioContract };
  */
 export const unmatchedClinics = (clinics: PortfolioClinic[]) => clinics.filter(c => !c.contracts.length && !c.releasedBy);
 
-/** Dia em São Paulo (yyyy-MM-dd): a competência segue a data real da cobrança. */
-export function payDay(value: string | null | undefined): string | null {
-  if (!value) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(time)) : null;
-}
-export function addMonths(month: string, delta: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const total = y * 12 + (m - 1) + delta;
-  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
-}
-function monthEnd(month: string): string {
-  const [y, m] = month.split("-").map(Number);
-  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
-}
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const MONTHS_FULL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 export const monthLabel = (month: string) => MONTHS[Number(month.slice(5, 7)) - 1];
@@ -48,32 +33,7 @@ export function periodFor(key: PeriodKey, today: string): PortfolioPeriod {
 }
 const inPeriod = (day: string | null, p: PortfolioPeriod) => Boolean(day && day <= p.to && (!p.from || day >= p.from));
 
-const recurring = (c: PortfolioContract) => (c.kind === "mensal" || c.kind === "anual") && hasPaidInvoice(c);
 const paidDay = (f: PortfolioInvoice) => f.situation === "pago" ? payDay(f.paidAt) ?? payDay(f.dueDate) : null;
-function startDay(c: PortfolioContract): string | null {
-  return payDay(c.startedOn) ?? c.invoices.map(paidDay).filter((v): v is string => Boolean(v)).sort()[0] ?? null;
-}
-/** Plano anual vale 12 meses a partir do início; depois disso ele termina sozinho (não é cancelamento). */
-function annualEnd(c: PortfolioContract): string | null {
-  const start = startDay(c);
-  return c.kind === "anual" && start ? `${addMonths(start.slice(0, 7), 12)}-${start.slice(8)}` : null;
-}
-/** Dia em que o contrato foi cancelado; sem data do RykaPay, vale a última movimentação dele. */
-export function cancelDay(c: PortfolioContract): string | null {
-  const stated = payDay(c.canceledAt);
-  if (stated) return stated;
-  if (c.active) return null;
-  return c.invoices.flatMap(f => [payDay(f.paidAt), payDay(f.dueDate)]).filter((v): v is string => Boolean(v)).sort().pop() ?? startDay(c);
-}
-export function isLiveOn(c: PortfolioContract, day: string): boolean {
-  if (!recurring(c)) return false;
-  const start = startDay(c);
-  if (!start || start > day) return false;
-  const cancelled = cancelDay(c);
-  if (cancelled && cancelled <= day) return false;
-  const end = annualEnd(c);
-  return !end || day < end;
-}
 /** Receita mensal do contrato: mensalidade, ou o valor anual ÷ 12. */
 export function contractMrr(c: PortfolioContract): number {
   return c.kind === "mensal" ? c.cycleCents ?? 0 : c.kind === "anual" ? Math.round((c.totalCents ?? 0) / 12) : 0;

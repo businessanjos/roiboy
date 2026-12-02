@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { CR_COMMISSION_START, buildCommission, commissionRate, nextCommissionTier, resolveMethod, type CommissionEntry } from "../../../supabase/functions/_shared/crCommission";
+import type { PayPortfolio, PortfolioClinic, PortfolioContract } from "../../../supabase/functions/_shared/rykaPayPortfolio";
+
+const TODAY = "2026-12-02";
+const inv = (id: string, day: string, cents: number, situation = "pago") => ({ id, amountCents: cents, dueDate: day, paidAt: situation === "pago" ? day : null, situation });
+const monthly = (id: string, invoices: ReturnType<typeof inv>[], over: Partial<PortfolioContract> = {}): PortfolioContract => ({
+  id, kind: "mensal", source: "rykapay", status: "ativa", active: true, cycleCents: 250000, totalCents: null,
+  startedOn: invoices[0].dueDate, nextChargeOn: null, canceledAt: null, productName: "CR", invoices, ...over,
+});
+const annual = (id: string, invoices: ReturnType<typeof inv>[], total: number, over: Partial<PortfolioContract> = {}): PortfolioContract => ({
+  id, kind: "anual", source: "rykapay", status: "paga", active: true, cycleCents: null, totalCents: total,
+  startedOn: invoices[0].dueDate, nextChargeOn: null, canceledAt: null, productName: "CR anual", invoices, ...over,
+});
+const clinic = (dealId: string, seller: string | null, contracts: PortfolioContract[]): PortfolioClinic =>
+  ({ dealId, name: `Clínica ${dealId}`, sellerId: seller, sellerName: seller, wonAt: null, state: "found", contracts });
+const portfolio = (clinics: PortfolioClinic[], partial = false): PayPortfolio => ({ generatedAt: `${TODAY}T12:00:00Z`, partial, clinics });
+const many = (seller: string, count: number, prefix = "c") =>
+  Array.from({ length: count }, (_, i) => clinic(`${prefix}${i}`, seller, [monthly(`${prefix}${i}`, [inv(`${prefix}${i}-1`, "2026-11-10", 250000)])]));
+
+describe("comissão das assinaturas do CR", () => {
+  it("faixa do vendedor: 0 a 20 ativos = 3%, 21 a 40 = 4%, 41 ou mais = 5%", () => {
+    expect([0, 20, 21, 40, 41, 90].map(commissionRate)).toEqual([3, 3, 4, 4, 5, 5]);
+    expect(nextCommissionTier(18)).toEqual({ rate: 4, missing: 3 });
+    expect(nextCommissionTier(41)).toBeNull();
+  });
+
+  it("cada vendedor tem a própria faixa e a taxa vale para tudo o que recebeu no mês", () => {
+    const { periods, entries } = buildCommission({ portfolio: portfolio([...many("Ana", 21, "a"), ...many("Bia", 2, "b")]), today: TODAY });
+    const ana = periods.find(p => p.recipientName === "Ana" && p.month === "2026-11")!;
+    const bia = periods.find(p => p.recipientName === "Bia" && p.month === "2026-11")!;
+    expect(ana).toMatchObject({ activeClinics: 21, ratePercent: 4, baseCents: 21 * 250000, commissionCents: 21 * 10000 });
+    expect(bia).toMatchObject({ activeClinics: 2, ratePercent: 3, baseCents: 500000, commissionCents: 15000 });
+    expect(entries.filter(e => e.recipientName === "Ana").every(e => e.ratePercent === 4)).toBe(true);
+  });
+
+  it("Pix recebe a comissão inteira de uma vez, sobre o total da venda", () => {
+    const sale = annual("s1", [inv("p1", "2026-11-05", 1000000), inv("p2", "2026-12-05", 1000000, "pendente")], 3000000, { paymentMethod: "pix" });
+    const { entries } = buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [sale])]), today: TODAY });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ kind: "pix_integral", competenceMonth: "2026-11", baseCents: 3000000, commissionCents: 90000, paymentMethod: "pix" });
+  });
+
+  it("cartão e boleto acompanham cada pagamento recebido, mês a mês", () => {
+    const card = annual("s1", [inv("p1", "2026-11-05", 300000), inv("p2", "2026-12-01", 300000), inv("p3", "2027-01-05", 300000, "pendente")], 3600000);
+    const { entries } = buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [card])]), today: TODAY, dealMethods: { d1: "cartao_credito" } });
+    expect(entries.map(e => [e.competenceMonth, e.baseCents, e.commissionCents, e.paymentMethod])).toEqual([
+      ["2026-11", 300000, 9000, "cartao"], ["2026-12", 300000, 9000, "cartao"],
+    ]);
+    expect(resolveMethod({ kind: "anual", source: "rykapay" })).toEqual({ method: "boleto", source: "padrao" });
+    expect(resolveMethod({ kind: "mensal", source: "rykapay", provider: "link_pagamento" }).method).toBe("cartao_recorrencia");
+    expect(resolveMethod({ kind: "anual", source: "rykapay", provider: "pix", override: "boleto" })).toEqual({ method: "boleto", source: "gestao" });
+  });
+
+  it(`meses antes de ${CR_COMMISSION_START} ficam arquivados`, () => {
+    const c = monthly("m1", [inv("i1", "2026-10-10", 250000), inv("i2", "2026-11-10", 250000)]);
+    const { periods } = buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [c])]), today: TODAY });
+    expect(periods.map(p => [p.month, p.status])).toEqual([["2026-10", "arquivado"], ["2026-11", "em_apuracao"], ["2026-12", "em_apuracao"]]);
+  });
+
+  it("venda vinculada a um recebedor externo sai da comissão e dos ativos do vendedor do negócio", () => {
+    const clinics = many("Ever", 21);
+    const assignments = { c0: { recipient: { id: "x1", name: "Parceiro Sul" } } };
+    const { periods } = buildCommission({ portfolio: portfolio(clinics), today: TODAY, assignments });
+    const ever = periods.find(p => p.recipientKey === "user:Ever" && p.month === "2026-11")!;
+    const ext = periods.find(p => p.recipientKey === "ext:x1" && p.month === "2026-11")!;
+    expect(ever).toMatchObject({ activeClinics: 20, ratePercent: 3, baseCents: 20 * 250000 });
+    expect(ext).toMatchObject({ isExternal: true, recipientName: "Parceiro Sul", activeClinics: 1, ratePercent: 3, baseCents: 250000 });
+  });
+
+  it("não duplica lançamentos e não recalcula mês aprovado; o que chega depois entra no mês seguinte", () => {
+    const c = monthly("m1", [inv("i1", "2026-11-10", 250000), inv("i2", "2026-11-28", 250000), inv("i3", "2026-12-01", 250000)]);
+    const book = portfolio([clinic("d1", "Ana", [c])]);
+    const first = buildCommission({ portfolio: book, today: TODAY });
+    expect(new Set(first.entries.map(e => e.chargeKey)).size).toBe(3);
+    const frozenEntries = first.entries.filter(e => e.chargeKey.endsWith(":i1"));
+    const again = buildCommission({ portfolio: book, today: TODAY, frozenPeriods: ["user:Ana|2026-11"], frozenEntries });
+    expect(again.periods.some(p => p.month === "2026-11")).toBe(false);
+    expect(again.entries.map(e => [e.chargeKey.split(":").pop(), e.competenceMonth])).toEqual([["i2", "2026-12"], ["i3", "2026-12"]]);
+  });
+
+  it("estorno depois do mês fechado vira lançamento negativo; leitura incompleta não estorna nada", () => {
+    const frozen: CommissionEntry = {
+      chargeKey: "rykapay:m1:i1", recipientKey: "user:Ana", recipientName: "Ana", isExternal: false, competenceMonth: "2026-11", paidOn: "2026-11-10",
+      dealId: "d1", clinicName: "Clínica d1", contractKind: "mensal", paymentMethod: "cartao_recorrencia", methodSource: "padrao", kind: "pagamento",
+      baseCents: 250000, ratePercent: 3, commissionCents: 7500,
+    };
+    const c = monthly("m1", [inv("i1", "2026-11-10", 250000, "cancelado")], { active: false });
+    const args = { today: TODAY, frozenPeriods: ["user:Ana|2026-11"], frozenEntries: [frozen] };
+    const done = buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [c])]), ...args });
+    expect(done.entries).toEqual([expect.objectContaining({ chargeKey: "rykapay:m1:i1:estorno", kind: "estorno", competenceMonth: "2026-12", baseCents: -250000, commissionCents: -7500 })]);
+    expect(buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [c])], true), ...args }).entries).toEqual([]);
+  });
+});

@@ -925,6 +925,13 @@
       "when": 1796146701559,
       "tag": "0131_client_monthly_goal_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796224483883,
+      "tag": "0132_cr_subscription_commissions",
+      "breakpoints": true
     }
   ]
 }

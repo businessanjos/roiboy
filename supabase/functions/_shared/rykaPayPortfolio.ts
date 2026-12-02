@@ -7,6 +7,8 @@ export type PortfolioInvoice = {
   amountCents: number | null;
   dueDate: string | null;
   paidAt: string | null;
+  /** Provider word for how this charge was paid ("pix", "link_pagamento"…), when it says so. */
+  paymentMethod?: string | null;
   /** Provider situation: "pago", "pendente", "cancelado" or another provider word. */
   situation: string;
 };
@@ -26,6 +28,8 @@ export type PortfolioContract = {
   nextChargeOn: string | null;
   canceledAt: string | null;
   productName: string;
+  /** Provider word for how the contract is paid, when it says so. */
+  paymentMethod?: string | null;
   invoices: PortfolioInvoice[];
 };
 export type PortfolioClinic = {
@@ -69,6 +73,7 @@ function invoiceOf(raw: unknown, paidWord?: string): PortfolioInvoice | null {
     amountCents: cents(f.valor_centavos) ?? cents(f.valor_bruto_centavos),
     dueDate: date(f.vencimento),
     paidAt: date(f.pago_em) ?? date(f.recebimento),
+    paymentMethod: text(f.forma_pagamento, 40),
     situation,
   };
 }
@@ -99,6 +104,7 @@ function saleContract(raw: unknown, paidWord?: string): PortfolioContract | null
     nextChargeOn: null,
     canceledAt: date(r.cancelada_em),
     productName: name,
+    paymentMethod: text(r.forma_pagamento, 40),
     invoices,
   };
 }
@@ -127,6 +133,7 @@ export function portfolioContractsFromPay(rawData: unknown): { contracts: Portfo
       nextChargeOn: date(r.proxima_cobranca),
       canceledAt: date(r.cancelada_em),
       productName: text(r.descricao) || text(r.produto_nome) || "Programa Clínica Ryka",
+      paymentMethod: text(r.forma_pagamento, 40),
       invoices,
     });
   }
@@ -163,4 +170,47 @@ export function portfolioContractFromStripe(rawStripe: unknown, onlyId?: string)
     productName: sub.productName,
     invoices: sub.invoices.map(f => ({ id: f.id, amountCents: f.amountCents, dueDate: f.dueDate, paidAt: f.paidAt, situation: f.situation })),
   };
+}
+
+/** Day in São Paulo (yyyy-MM-dd): competence follows the real charge date. */
+export function payDay(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(time)) : null;
+}
+export function addMonths(month: string, delta: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const total = y * 12 + (m - 1) + delta;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+export function monthEnd(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+}
+export const recurring = (c: PortfolioContract) => (c.kind === "mensal" || c.kind === "anual") && hasPaidInvoice(c);
+const paidDayOf = (f: PortfolioInvoice) => f.situation === "pago" ? payDay(f.paidAt) ?? payDay(f.dueDate) : null;
+export function startDay(c: PortfolioContract): string | null {
+  return payDay(c.startedOn) ?? c.invoices.map(paidDayOf).filter((v): v is string => Boolean(v)).sort()[0] ?? null;
+}
+/** An annual plan runs 12 months from its start and then ends by itself (not a cancellation). */
+export function annualEnd(c: PortfolioContract): string | null {
+  const start = startDay(c);
+  return c.kind === "anual" && start ? `${addMonths(start.slice(0, 7), 12)}-${start.slice(8)}` : null;
+}
+/** Day the contract was cancelled; without a provider date, its last movement. */
+export function cancelDay(c: PortfolioContract): string | null {
+  const stated = payDay(c.canceledAt);
+  if (stated) return stated;
+  if (c.active) return null;
+  return c.invoices.flatMap(f => [payDay(f.paidAt), payDay(f.dueDate)]).filter((v): v is string => Boolean(v)).sort().pop() ?? startDay(c);
+}
+export function isLiveOn(c: PortfolioContract, day: string): boolean {
+  if (!recurring(c)) return false;
+  const start = startDay(c);
+  if (!start || start > day) return false;
+  const cancelled = cancelDay(c);
+  if (cancelled && cancelled <= day) return false;
+  const end = annualEnd(c);
+  return !end || day < end;
 }

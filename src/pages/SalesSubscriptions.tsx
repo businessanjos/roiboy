@@ -6,6 +6,7 @@ import { usePayPortfolio, useCanSeePayPortfolio } from "@/hooks/usePayPortfolio"
 import { PERIOD_LABELS, formatBRL, formatPercent, monthLabel, monthLongLabel, payDay, periodFor, portfolioMetrics, unmatchedClinics, type PeriodKey } from "@/lib/sales/payPortfolio";
 import { ChartCard, IndicatorCard, MiniTable, SectionHeader } from "@/components/sales/subscriptions/PortfolioParts";
 import { PortfolioUnmatched } from "@/components/sales/subscriptions/PortfolioUnmatched";
+import { CommissionTab } from "@/components/sales/subscriptions/commission/CommissionTab";
 import { ActiveClinicsDialog } from "@/components/sales/subscriptions/ActiveClinicsDialog";
 import { DealSheetById } from "@/components/sales/DealSheetById";
 import { PayLinkRequestsPanel } from "@/pages/PayLinkRequests";
@@ -22,8 +23,8 @@ const dayBR = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.sli
 export default function SalesSubscriptions() {
   const [params, setParams] = useSearchParams();
   const tv = params.get("tv") === "1";
-  const tab = params.get("aba") === "pagamentos" ? "pagamentos" : "painel";
-  const setTab = (value: string) => setParams(prev => { const next = new URLSearchParams(prev); if (value === "pagamentos") next.set("aba", "pagamentos"); else next.delete("aba"); return next; }, { replace: true });
+  const tab = params.get("aba") === "pagamentos" ? "pagamentos" : params.get("aba") === "comissoes" ? "comissoes" : "painel";
+  const setTab = (value: string) => setParams(prev => { const next = new URLSearchParams(prev); if (value === "pagamentos" || value === "comissoes") next.set("aba", value); else next.delete("aba"); if (value !== "comissoes") ["mes", "vendedor", "tipo", "forma", "situacao"].forEach(k => next.delete(k)); return next; }, { replace: true });
   const [periodKey, setPeriodKey] = useState<PeriodKey>("12m");
   const [openDealId, setOpenDealId] = useState<string | null>(null);
   const [activeOpen, setActiveOpen] = useState(false);
@@ -163,6 +164,7 @@ export default function SalesSubscriptions() {
         <TabsList>
           <TabsTrigger value="painel" className="min-h-9">Painel</TabsTrigger>
           <TabsTrigger value="pagamentos" className="min-h-9">Pagamentos sem dono{unmatched.length > 0 ? ` (${unmatched.length})` : ""}</TabsTrigger>
+          <TabsTrigger value="comissoes" className="min-h-9">Comissões</TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -188,6 +190,13 @@ export default function SalesSubscriptions() {
         </div>
       )}
       {tab === "pagamentos" && !query.data && !query.isLoading && <div className="max-w-4xl"><PayLinkRequestsPanel embedded /></div>}
+
+      {tab === "comissoes" && (
+        <>
+          {notices}
+          <CommissionTab portfolio={query.data} today={today} onOpenDeal={setOpenDealId} />
+        </>
+      )}
 
       {tab === "painel" && metrics && query.data && (
         <>
