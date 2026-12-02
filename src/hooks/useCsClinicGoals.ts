@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
-import { clinicContactMarker, clinicGoalsChanged, readClinicContactMonth, readClinicGoalDetails, readClinicRykaAccess, resolveClinicRevenue, resolveClinicGoal } from "@/lib/cs/clinicGoalMetrics";
+import { clinicContactMarker, clinicGoalsChanged, readClinicContactMonth, readClinicGoalDetails, readClinicRykaAccess, readClinicRykaUse, resolveClinicRevenue, resolveClinicGoal } from "@/lib/cs/clinicGoalMetrics";
 import type { ClinicUsageInfo } from "@/lib/ryka/clinicUsage";
 import { saveClientMonthRevenue } from "@/lib/cs/clientRevenue";
 import { filterVisiblePeople } from "@/lib/peopleVisibility";
@@ -62,7 +62,7 @@ export function useCsClinicGoals(month: string, clientIds: string[]) {
       for (const result of [stats, manual, clients, conversations, goals, provisions]) if (result.error) throw result.error;
       // Uso do Clínica Ryka: último acesso da clínica, pela liberação mais recente de cada cliente.
       const usage = new Map<string, ClinicUsageInfo>();
-      for (const row of provisions.data) if (visible.has(row.client_id) && !usage.has(row.client_id)) usage.set(row.client_id, { hasAccess: row.status === "success" || row.status === "active", lastLoginAt: readClinicRykaAccess(row).lastLoginAt });
+      for (const row of provisions.data) if (visible.has(row.client_id) && !usage.has(row.client_id)) usage.set(row.client_id, { hasAccess: row.status === "success" || row.status === "active", ...readClinicRykaUse(row) });
       // Faturamento: o valor informado pela equipe permanece; o do Clínica Ryka só vale quando é maior.
       const rykaByClient = new Map(stats.data.map(r => [r.client_id, r]));
       const manualByClient = new Map(manual.data.map(r => [r.client_id, r.revenue]));

@@ -1,4 +1,4 @@
-import { clinicUsageLevel, type ClinicUsageInfo, type ClinicUsageLevel } from "@/lib/ryka/clinicUsage";
+import { clinicUsageLevel, hasRecentClinicActivity, type ClinicUsageInfo, type ClinicUsageLevel } from "@/lib/ryka/clinicUsage";
 
 /** Métricas de uso do Clínica Ryka × faturamento do Dashboard (somente leitura). */
 export const USAGE_LEVELS: ClinicUsageLevel[] = ["em_uso", "atencao", "parada", "sem_uso", "sem_acesso"];
@@ -135,13 +135,16 @@ export function buildUsageRevenue(input: UsageRevenueInput) {
   return { groups: list, atRiskMonthly, goalsSet, goalsHit, from, to };
 }
 
-/** Quantas clínicas do recorte estavam em uso (acesso nos 14 dias anteriores) em cada dia registrado. */
-export function usageTrend(rows: { client_id: string; snapshot_date: string; last_login_at: string | null }[], clientIds: Set<string>) {
+export interface UsageTrendRow { client_id: string; snapshot_date: string; last_login_at: string | null; leads_30d?: number | null; appointments_30d?: number | null; consultations_30d?: number | null; active_users_30d?: number | null }
+
+/** Quantas clínicas do recorte estavam em uso (acesso nos 14 dias anteriores ou movimentação recente) em cada dia registrado. */
+export function usageTrend(rows: UsageTrendRow[], clientIds: Set<string>) {
   const byDay = new Map<string, Set<string>>();
   for (const row of rows) {
     if (!clientIds.has(row.client_id)) continue;
     const day = String(row.snapshot_date).slice(0, 10);
     if (!byDay.has(day)) byDay.set(day, new Set());
+    if (hasRecentClinicActivity({ leads30d: row.leads_30d, appointments30d: row.appointments_30d, consultations30d: row.consultations_30d, activeUsers30d: row.active_users_30d })) { byDay.get(day)!.add(row.client_id); continue; }
     if (!row.last_login_at) continue;
     const gap = (Date.parse(`${day}T23:59:59-03:00`) - Date.parse(row.last_login_at)) / 86_400_000;
     if (Number.isFinite(gap) && gap < 15) byDay.get(day)!.add(row.client_id);

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { readClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
+import { readClinicRykaUse } from "@/lib/cs/clinicGoalMetrics";
 import type { ClinicUsageInfo } from "@/lib/ryka/clinicUsage";
 
 /** Uso do Clínica Ryka de cada cliente da conta, pela liberação mais recente (mesma leitura de Metas & faturamento). */
@@ -26,7 +26,7 @@ export function useClientClinicUsage() {
   const usageById = useMemo(() => {
     const map = new Map<string, ClinicUsageInfo>();
     for (const row of query.data ?? []) {
-      if (!map.has(row.client_id)) map.set(row.client_id, { hasAccess: row.status === "success" || row.status === "active", lastLoginAt: readClinicRykaAccess(row).lastLoginAt });
+      if (!map.has(row.client_id)) map.set(row.client_id, { hasAccess: row.status === "success" || row.status === "active", ...readClinicRykaUse(row) });
     }
     return map;
   }, [query.data]);

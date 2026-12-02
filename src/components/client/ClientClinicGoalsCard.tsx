@@ -9,7 +9,7 @@ import { buildClinicGoalYear, clinicGoalMissingPercent, clinicGoalProgress, summ
 import { cn } from "@/lib/utils";
 import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
 import { ClinicGoalEditor } from "./ClinicGoalEditor";
-import { formatLastAccess, usesClinicRyka } from "@/lib/ryka/clinicUsage";
+import { formatLastAccess, inUseByActivity, usesClinicRyka } from "@/lib/ryka/clinicUsage";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const compact = (value: number) => new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }).format(value);
@@ -60,8 +60,10 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
   const selected = months[Number(month.slice(5)) - 1];
   const access = ACCESS[query.data?.access.status ?? "none"];
   const lastLogin = query.data?.access.lastLoginAt;
-  // A meta só é definida pela equipe para quem não usa o Clínica Ryka (sem acesso há mais de 1 mês ou nunca entrou).
-  const canEditGoal = !!query.data && !usesClinicRyka({ hasAccess: query.data.hasAccess, lastLoginAt: lastLogin ?? null });
+  const activeAt = query.data?.access.activeAt ?? null;
+  // A meta só é definida pela equipe para quem não usa o Clínica Ryka (sem acesso nem movimentação há mais de 1 mês, ou nunca entrou).
+  const canEditGoal = !!query.data && !usesClinicRyka({ hasAccess: query.data.hasAccess, lastLoginAt: lastLogin ?? null, activeAt });
+  const activeNote = !!query.data?.hasAccess && inUseByActivity({ lastLoginAt: lastLogin ?? null, activeAt });
   const summary = summarizeClinicGoalYear(months);
   const scale = Math.max(1, ...months.map(item => Math.max(item.revenue ?? 0, item.goal ?? 0)));
   const progress = clinicGoalProgress(selected.revenue, selected.goal);
@@ -84,6 +86,7 @@ export function ClientClinicGoalsCard({ clientId, clientName = "cliente", onReve
           <span>Clínica Ryka</span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium", access.cls)}><span className={cn("h-2 w-2 rounded-full", access.dot)} />{access.label}</span>
           {lastLogin && <span>Último acesso {formatLastAccess(lastLogin)}</span>}
+          {activeNote && <span>· Agenda ou leads movimentados nos últimos 30 dias</span>}
         </p>}
       </header>
 

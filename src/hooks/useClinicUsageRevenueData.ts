@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
+import type { UsageTrendRow } from "@/lib/dashboard/clinicUsageRevenue";
 
 /** Leituras (somente leitura, sob as permissões de quem está logado) do quadro de uso × faturamento do Dashboard. */
 export function useClinicUsageRevenueData(accountId?: string) {
@@ -18,7 +19,7 @@ export function useClinicUsageRevenueData(accountId?: string) {
         fetchAllRows<{ client_id: string; period_month: string; revenue_brl: number; version: unknown; goal: unknown }>((from, to) => db.from("client_ryka_stats").select("client_id, period_month, revenue_brl, version:raw_payload->version, goal:raw_payload->goal_brl").eq("account_id", accountId!).order("period_month").order("id").range(from, to)),
         fetchAllRows<{ client_id: string; month: string; goal_amount: number }>((from, to) => db.from("client_monthly_goal_overrides").select("client_id, month, goal_amount").eq("account_id", accountId!).order("month").order("client_id").range(from, to)),
         fetchAllRows<{ id: string; initial_revenue: number | null }>((from, to) => db.from("clients").select("id, initial_revenue").eq("account_id", accountId!).order("id").range(from, to)),
-        fetchAllRows<{ client_id: string; snapshot_date: string; last_login_at: string | null }>((from, to) => db.from("client_ryka_usage_daily").select("client_id, snapshot_date, last_login_at").eq("account_id", accountId!).gte("snapshot_date", since).order("snapshot_date").order("id").range(from, to)),
+        fetchAllRows<UsageTrendRow>((from, to) => db.from("client_ryka_usage_daily").select("client_id, snapshot_date, last_login_at, leads_30d, appointments_30d, consultations_30d, active_users_30d").eq("account_id", accountId!).gte("snapshot_date", since).order("snapshot_date").order("id").range(from, to)),
       ]);
       for (const result of [manual, ryka, overrides, clients, daily]) if (result.error) throw result.error;
       return {

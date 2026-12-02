@@ -21,9 +21,16 @@ export function daysSince(iso: string | null, now = Date.now()): number | null {
   return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / DAY)) : null;
 }
 
+/** Movimentação nos últimos 30 dias (agenda, consultas, leads ou pessoas ativas), mesmo sem novo login registrado. */
+export function hasRecentClinicActivity(u: { leads30d?: number | null; appointments30d?: number | null; consultations30d?: number | null; activeUsers30d?: number | null }) {
+  return [u.leads30d, u.appointments30d, u.consultations30d, u.activeUsers30d].some(v => Number(v) > 0);
+}
+
 export function usageBucket(u: UsageInput, now = Date.now()): UsageBucket {
   if (!u.hasAccess) return "sem_acesso";
   const d = daysSince(u.lastLoginAt, now);
+  // Sessão que nunca expira não gera novo login: agenda ou leads recentes contam como uso.
+  if ((d == null || d > 30) && hasRecentClinicActivity(u)) return "ativa_30d";
   if (d == null) return "nunca";
   if (d <= 7) return "ativa_7d";
   if (d <= 30) return "ativa_30d";
@@ -70,14 +77,28 @@ export const BUCKET_LABEL: Record<UsageBucket, string> = {
   sem_acesso: "Acesso não liberado",
 };
 
-/** Uso do Clínica Ryka pelo último acesso de qualquer pessoa da clínica. */
+/** Uso do Clínica Ryka pelo último acesso de qualquer pessoa da clínica ou pela movimentação recente. */
 export type ClinicUsageLevel = "em_uso" | "atencao" | "parada" | "sem_uso" | "sem_acesso";
-export interface ClinicUsageInfo { hasAccess: boolean; lastLoginAt: string | null }
+/** `activeAt`: dia da última leitura em que a clínica tinha agenda ou leads movimentados nos 30 dias anteriores. */
+export interface ClinicUsageInfo { hasAccess: boolean; lastLoginAt: string | null; activeAt?: string | null }
 
-/** Até 14 dias: em uso; de 15 a 30: atenção; mais de 30: parada (ativa sem uso); nunca entrou: sem uso. */
+/** Último sinal de uso: o mais recente entre o login registrado e a movimentação lida do Clínica Ryka. */
+export function lastUseAt(u: Pick<ClinicUsageInfo, "lastLoginAt" | "activeAt"> | null | undefined): string | null {
+  const valid = [u?.lastLoginAt, u?.activeAt].filter((v): v is string => typeof v === "string" && Number.isFinite(Date.parse(v)));
+  return valid.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+}
+
+/** Em uso só pela movimentação: o login registrado está parado (15+ dias ou nunca), mas agenda ou leads seguem ativos. */
+export function inUseByActivity(u: Pick<ClinicUsageInfo, "lastLoginAt" | "activeAt"> | null | undefined, now = Date.now()) {
+  const active = daysSince(u?.activeAt ?? null, now);
+  const login = daysSince(u?.lastLoginAt ?? null, now);
+  return active != null && active <= 30 && (login == null || login >= 15);
+}
+
+/** Conta o último sinal de uso (login ou movimentação). Até 14 dias: em uso; de 15 a 30: atenção; mais de 30: parada (ativa sem uso); nunca entrou: sem uso. */
 export function clinicUsageLevel(u: ClinicUsageInfo | null | undefined, now = Date.now()): ClinicUsageLevel {
   if (!u?.hasAccess) return "sem_acesso";
-  const d = daysSince(u.lastLoginAt, now);
+  const d = daysSince(lastUseAt(u), now);
   if (d == null) return "sem_uso";
   return d > 30 ? "parada" : d >= 15 ? "atencao" : "em_uso";
 }
@@ -100,7 +121,7 @@ export const CLINIC_USAGE_FILTERS: { value: ClinicUsageFilter; label: string }[]
 /** "Mais de 1 semana" inclui quem está há mais de 1 mês; "Sem uso" é quem nunca acessou. */
 export function matchesClinicUsageFilter(u: ClinicUsageInfo | null | undefined, filter: ClinicUsageFilter, now = Date.now()) {
   if (filter === "all") return true;
-  const d = u?.hasAccess ? daysSince(u.lastLoginAt, now) : null;
+  const d = u?.hasAccess ? daysSince(lastUseAt(u), now) : null;
   if (filter === "never") return d == null;
   if (d == null) return false;
   return filter === "using" ? d <= 30 : filter === "week" ? d > 7 : d > 30;

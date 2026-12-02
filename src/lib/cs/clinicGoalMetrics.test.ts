@@ -84,7 +84,7 @@ describe("ficha da cliente: histórico de metas", () => {
     expect(months[11].goal).toBeNull();
   });
   it("mostra a situação que o Clínica Ryka informou, não a do provisionamento", () => {
-    expect(readClinicRykaAccess({ ryka_response: { ryka_status: "inactive", last_login_at: "2026-09-25T13:44:34.692Z" } })).toEqual({ status: "inactive", lastLoginAt: "2026-09-25T13:44:34.692Z" });
+    expect(readClinicRykaAccess({ ryka_response: { ryka_status: "inactive", last_login_at: "2026-09-25T13:44:34.692Z" } })).toEqual({ status: "inactive", lastLoginAt: "2026-09-25T13:44:34.692Z", activeAt: null });
     expect(readClinicRykaAccess({ ryka_response: { ryka_status: "active" } }).status).toBe("active");
     expect(readClinicRykaAccess({ ryka_response: {} }).status).toBe("unknown");
     expect(readClinicRykaAccess(null).status).toBe("none");

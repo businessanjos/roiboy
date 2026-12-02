@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { clinicUsageLevel, formatLastAccess, matchesClinicUsageFilter, usageBucket, usageScore, usageScoreBreakdown, usesClinicRyka } from "./clinicUsage";
+import { hasRecentActivity } from "../../../supabase/functions/sync-ryka-clinics/activity";
+import { clinicUsageLevel, inUseByActivity, lastUseAt, formatLastAccess, matchesClinicUsageFilter, usageBucket, usageScore, usageScoreBreakdown, usesClinicRyka } from "./clinicUsage";
 const now = Date.parse("2026-11-10T12:00:00Z");
 const ago = (d: number) => new Date(now - d * 86_400_000).toISOString();
 describe("uso das clínicas Ryka", () => {
@@ -43,5 +44,38 @@ describe("uso do Clínica Ryka pelo último acesso", () => {
   it("mostra o último acesso exato no horário de Brasília", () => {
     expect(formatLastAccess("2026-11-28T17:32:00Z")).toBe("28/11/2026 às 14:32");
     expect(formatLastAccess(null)).toBeNull();
+  });
+});
+
+describe("uso do Clínica Ryka pela movimentação, sem novo login", () => {
+  const quiet = { hasAccess: true, lastLoginAt: ago(71) };
+  it("agenda ou leads nos últimos 30 dias contam como em uso mesmo com login antigo", () => {
+    const active = { ...quiet, activeAt: ago(0) };
+    expect(clinicUsageLevel(quiet, now)).toBe("parada");
+    expect(clinicUsageLevel(active, now)).toBe("em_uso");
+    expect(usesClinicRyka(active, now)).toBe(true);
+    expect(matchesClinicUsageFilter(active, "using", now)).toBe(true);
+    expect(matchesClinicUsageFilter(active, "month", now)).toBe(false);
+    expect(inUseByActivity(active, now)).toBe(true);
+  });
+  it("movimentação sem nenhum login registrado também conta", () => {
+    expect(clinicUsageLevel({ hasAccess: true, lastLoginAt: null, activeAt: ago(1) }, now)).toBe("em_uso");
+    expect(matchesClinicUsageFilter({ hasAccess: true, lastLoginAt: null, activeAt: ago(1) }, "never", now)).toBe(false);
+  });
+  it("sem movimentação continua valendo só o último acesso", () => {
+    expect(clinicUsageLevel({ ...quiet, activeAt: null }, now)).toBe("parada");
+    expect(lastUseAt({ lastLoginAt: ago(3), activeAt: ago(10) })).toBe(ago(3));
+    expect(inUseByActivity({ lastLoginAt: ago(3), activeAt: ago(0) }, now)).toBe(false);
+  });
+  it("sem liberação não vira uso por movimentação", () => expect(clinicUsageLevel({ hasAccess: false, lastLoginAt: null, activeAt: ago(0) }, now)).toBe("sem_acesso"));
+  it("painel de uso: login parado com agenda ativa sai de parada", () => {
+    expect(usageBucket({ hasAccess: true, lastLoginAt: ago(71), appointments30d: 66 }, now)).toBe("ativa_30d");
+    expect(usageBucket({ hasAccess: true, lastLoginAt: ago(71), appointments30d: 0, leads30d: 0 }, now)).toBe("parada_30d");
+  });
+  it("a sincronização reconhece agenda, consultas, leads ou pessoas ativas", () => {
+    expect(hasRecentActivity({ appointments_30d: 66, leads_30d: 1, active_users_30d: 0 })).toBe(true);
+    expect(hasRecentActivity({ leads_30d: 2 })).toBe(true);
+    expect(hasRecentActivity({ appointments_30d: 0, leads_30d: 0, consultations_30d: 0, active_users_30d: 0 })).toBe(false);
+    expect(hasRecentActivity(null)).toBe(false);
   });
 });

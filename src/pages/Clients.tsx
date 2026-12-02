@@ -3317,7 +3317,7 @@ export default function Clients() {
                           {(() => {
                             const s = client.ryka_status || "none";
                             if (s === "none") return <span className="text-xs text-muted-foreground">—</span>;
-                            if (s === "active") return <ClinicUsageBadge lastLoginAt={client.ryka_last_login_at ?? null} />;
+                            if (s === "active") return <ClinicUsageBadge lastLoginAt={client.ryka_last_login_at ?? null} activeAt={client.ryka_active_at ?? null} />;
                             const meta: Record<string, { label: string; cls: string; dot: string }> = {
                               pending: { label: "Pendente", cls: "text-warning-strong bg-warning-soft dark:bg-warning/30 dark:text-warning", dot: "bg-warning" },
                               error: { label: "Erro", cls: "text-danger-strong bg-danger-soft dark:bg-danger/30 dark:text-danger", dot: "bg-danger" },

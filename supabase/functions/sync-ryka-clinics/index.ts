@@ -11,6 +11,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { canonicalEmail } from "../_shared/email-normalize.ts";
 import { phoneCoreKey } from "../_shared/phone-normalize.ts";
 import { addToIndex, pickBestClinic, rykaClinicId, type RykaClinic } from "./match.ts";
+import { hasRecentActivity } from "./activity.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -294,6 +295,8 @@ Deno.serve(async (req) => {
           modules_used: Array.isArray(usage.modules_used) ? usage.modules_used.map(String) : null, raw: usage,
         });
         if (usage.last_login_at) payload.ryka_response.last_login_at = usage.last_login_at;
+        // Sessão que nunca expira não gera novo login no Clínica Ryka: agenda ou leads dos últimos 30 dias contam como uso.
+        (payload.ryka_response as Record<string, unknown>).active_at = hasRecentActivity(usage) ? payload.ryka_response.synced_at : null;
       }
       const existing = existingByClient.get(c.id);
       if (existing && existing.status === "success") {

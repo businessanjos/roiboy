@@ -17,7 +17,7 @@ import { PagerFor } from "@/components/ui/list-pagination";
 import { useCsClinicGoalCheckActions, useCsClinicGoalChecks, useCsClinicGoals, type ClinicGoalCheck } from "@/hooks/useCsClinicGoals";
 import type { CheckpointRow } from "@/hooks/useClientCheckins";
 import { CLINIC_GOAL_BANDS, clinicGoalMissingPercent, clinicGoalProgress, compareClosestToGoal, matchesClinicGoalBand, type ClinicGoalBand } from "@/lib/cs/clinicGoalMetrics";
-import { CLINIC_USAGE_FILTERS, clinicUsageLevel, daysSince, formatLastAccess, matchesClinicUsageFilter, usesClinicRyka, type ClinicUsageFilter } from "@/lib/ryka/clinicUsage";
+import { CLINIC_USAGE_FILTERS, clinicUsageLevel, daysSince, formatLastAccess, lastUseAt, matchesClinicUsageFilter, usesClinicRyka, type ClinicUsageFilter } from "@/lib/ryka/clinicUsage";
 import { cn } from "@/lib/utils";
 import { CsGoalContactSheet, type CsGoalContact } from "./CsGoalContactSheet";
 import { ClinicRevenueEditor } from "./ClinicRevenueEditor";
@@ -216,7 +216,7 @@ export function CsClinicGoalsPanel({ clients, loading, failed }: { clients: Chec
                 <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                   <span className="truncate">{row.consultant_name || "Sem consultor"}</span>
                   {units.length > 1 && <span className="shrink-0">· {units.length - 1} {units.length === 2 ? "filial" : "filiais"}</span>}
-                  {row.usageLevel !== "em_uso" && <span className={cn("shrink-0", row.usageLevel === "parada" && "text-destructive")} title={formatLastAccess(row.usageInfo?.lastLoginAt) ? `Último acesso: ${formatLastAccess(row.usageInfo?.lastLoginAt)}` : undefined}>· {row.usageLevel === "sem_uso" || row.usageLevel === "sem_acesso" ? "sem uso" : `${daysSince(row.usageInfo?.lastLoginAt ?? null)} dias sem acessar`}</span>}
+                  {row.usageLevel !== "em_uso" && <span className={cn("shrink-0", row.usageLevel === "parada" && "text-destructive")} title={formatLastAccess(row.usageInfo?.lastLoginAt) ? `Último acesso: ${formatLastAccess(row.usageInfo?.lastLoginAt)}` : undefined}>· {row.usageLevel === "sem_uso" || row.usageLevel === "sem_acesso" ? "sem uso" : `${daysSince(lastUseAt(row.usageInfo))} dias sem acessar`}</span>}
                   {last && <span className="hidden shrink-0 xl:inline">· check {last.userName.split(" ")[0]} {format(new Date(last.at), "dd/MM HH:mm")}</span>}
                 </p>
               </div>

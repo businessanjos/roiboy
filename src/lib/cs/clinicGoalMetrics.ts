@@ -91,12 +91,19 @@ export function compareClosestToGoal(a: GoalProgress, b: GoalProgress) {
 export type ClinicRykaAccess = "active" | "inactive" | "unknown" | "none";
 
 /** Situação da clínica no Clínica Ryka, lida da última sincronização; nunca deduzida do provisionamento. */
-export function readClinicRykaAccess(provision: { ryka_response?: unknown } | null | undefined): { status: ClinicRykaAccess; lastLoginAt: string | null } {
-  if (!provision) return { status: "none", lastLoginAt: null };
+export function readClinicRykaAccess(provision: { ryka_response?: unknown } | null | undefined): { status: ClinicRykaAccess; lastLoginAt: string | null; activeAt: string | null } {
+  if (!provision) return { status: "none", lastLoginAt: null, activeAt: null };
   const raw = provision.ryka_response;
   const response = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const status = response.ryka_status === "active" ? "active" : response.ryka_status === "inactive" ? "inactive" : "unknown";
-  return { status, lastLoginAt: typeof response.last_login_at === "string" && response.last_login_at ? response.last_login_at : null };
+  const text = (v: unknown) => typeof v === "string" && v ? v : null;
+  return { status, lastLoginAt: text(response.last_login_at), activeAt: text(response.active_at) };
+}
+
+/** Sinais de uso da última sincronização: login registrado e movimentação recente. */
+export function readClinicRykaUse(provision: { ryka_response?: unknown } | null | undefined) {
+  const { lastLoginAt, activeAt } = readClinicRykaAccess(provision);
+  return { lastLoginAt, activeAt };
 }
 
 export interface ClinicRevenue {
