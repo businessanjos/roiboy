@@ -29,7 +29,8 @@ import {
 import { ClientClinicGoalsCard } from "./ClientClinicGoalsCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { refreshClientRevenueViews, useClientClinicGoalHistory } from "@/hooks/useCsClinicGoals";
-import { parseCurrencyInput, saveClientMonthRevenue } from "@/lib/cs/clientRevenue";
+import { formatRevenueMonth, parseCurrencyInput, revenueGrowthPct, saveClientMonthRevenue } from "@/lib/cs/clientRevenue";
+import { pickCurrentRevenue, saoPauloMonth } from "../../../supabase/functions/list-clients/currentRevenue";
 import { resolveClinicRevenue } from "@/lib/cs/clinicGoalMetrics";
 import { readClinicRykaAccess } from "@/lib/cs/clinicGoalMetrics";
 import { RevenueHistoryDialog } from "./RevenueHistoryDialog";
@@ -143,11 +144,6 @@ const monthLabel = (yyyyMm: string | null | undefined) => {
   } catch {
     return yyyyMm;
   }
-};
-
-const growthPct = (initial: number | null, current: number | null) => {
-  if (!initial || initial <= 0 || current == null) return null;
-  return ((current - initial) / initial) * 100;
 };
 
 const MONTH_NAMES = [
@@ -409,19 +405,41 @@ export function ClientBusinessProfile({
     return map;
   }, [revenueByMonth, rykaByMonth]);
 
+  // Faturamento atual da ficha: último mês fechado com valor (equipe + Clínica Ryka), igual à lista de clientes.
+  const currentShown = useMemo(
+    () =>
+      pickCurrentRevenue(
+        history,
+        clinicHistory.data?.rows ?? [],
+        { current_revenue: client?.current_revenue ?? null, current_revenue_month: client?.current_revenue_month ?? null },
+        saoPauloMonth(),
+      ),
+    [history, clinicHistory.data, client?.current_revenue, client?.current_revenue_month],
+  );
+
+  // Janela de histórico: meses fechados das duas fontes; o mês em andamento só entra se a equipe lançou.
+  const shownHistory = useMemo(() => {
+    const running = saoPauloMonth();
+    const notes = new Map(history.map((h) => [String(h.month).slice(0, 7), h.notes]));
+    return [...shownRevenueByMonth.keys()]
+      .filter((month) => month < running || revenueByMonth.has(month))
+      .sort()
+      .map((month) => ({ month, revenue: shownRevenueByMonth.get(month) as number, notes: notes.get(month) ?? null }));
+  }, [shownRevenueByMonth, revenueByMonth, history]);
+
   const selectedMonthRevenue = shownRevenueByMonth.has(selectedMonth)
     ? (shownRevenueByMonth.get(selectedMonth) as number)
     : null;
 
   // Inicializa o mês exibido com o mês do último faturamento registrado (só uma vez)
   useEffect(() => {
-    if (monthInitialized.current || loading || !client) return;
+    if (monthInitialized.current || loading || clinicHistory.isLoading || !client) return;
     monthInitialized.current = true;
-    const months = Array.from(revenueByMonth.keys()).sort();
+    const months = Array.from(shownRevenueByMonth.keys()).sort();
     const latest = months[months.length - 1];
-    setSelectedMonth(client.current_revenue_month || latest || format(new Date(), "yyyy-MM"));
+    setSelectedMonth(currentShown.month || latest || format(new Date(), "yyyy-MM"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, client?.id]);
+  }, [loading, clinicHistory.isLoading, client?.id]);
 
   useEffect(() => {
     monthInitialized.current = false;
@@ -513,7 +531,7 @@ export function ClientBusinessProfile({
     [history]
   );
 
-  const growth = client ? growthPct(client.initial_revenue, client.current_revenue) : null;
+  const growth = client ? revenueGrowthPct(client.initial_revenue, currentShown.revenue) : null;
 
   const mentoringStart = useMemo(() => {
     const raw =
@@ -556,17 +574,15 @@ export function ClientBusinessProfile({
 
 
   const revenueRecord = useMemo(() => {
-    if (!history || history.length === 0) return null;
-    // Recorde é sempre o maior faturamento já registrado. Em empates, vence o
-    // mês mais antigo (o recorde foi batido primeiro naquele mês).
-    const sorted = [...history].sort((a, b) => String(a.month).localeCompare(String(b.month)));
-    const best = sorted.reduce(
-      (acc, h) => (Number(h.revenue) > Number(acc.revenue) ? h : acc),
-      sorted[0]
-    );
-    const withinMentoring = !mentoringStartMonth || String(best.month) >= mentoringStartMonth;
-    return { ...best, withinMentoring };
-  }, [history, mentoringStartMonth]);
+    // Recorde é o maior faturamento mensal entre equipe e Clínica Ryka. Em empates,
+    // vence o mês mais antigo (o recorde foi batido primeiro naquele mês).
+    const months = [...shownRevenueByMonth.keys()].sort();
+    if (months.length === 0) return null;
+    const value = (m: string) => shownRevenueByMonth.get(m) as number;
+    const month = months.reduce((top, m) => (value(m) > value(top) ? m : top), months[0]);
+    const withinMentoring = !mentoringStartMonth || month >= mentoringStartMonth;
+    return { month, revenue: value(month), withinMentoring };
+  }, [shownRevenueByMonth, mentoringStartMonth]);
 
 
   const mentoringMonths = useMemo(() => {
@@ -693,8 +709,8 @@ export function ClientBusinessProfile({
               <p className="text-[10px] text-muted-foreground mt-1">
                 {selectedMonthRevenue == null
                   ? `Sem faturamento informado para ${monthLabel(selectedMonth)}`
-                  : selectedMonth === client.current_revenue_month
-                  ? "Mês mais recente informado"
+                  : selectedMonth === currentShown.month
+                  ? "Último mês fechado com valor"
                   : `Valor de ${monthLabel(selectedMonth)}`}
                 {selectedMonthRevenue != null && (
                   <button
@@ -714,7 +730,7 @@ export function ClientBusinessProfile({
               </span>
               {growth == null ? (
                 <span className="text-sm text-muted-foreground mt-1">
-                  {!client.initial_revenue && !client.current_revenue
+                  {!client.initial_revenue && !currentShown.revenue
                     ? "Preenche automaticamente"
                     : !client.initial_revenue
                     ? "Falta o faturamento inicial"
@@ -737,7 +753,8 @@ export function ClientBusinessProfile({
                     </span>
                   </div>
                   <span className="text-[11px] text-muted-foreground mt-0.5">
-                    {currency((client.current_revenue ?? 0) - (client.initial_revenue ?? 0))} de crescimento
+                    {currency((currentShown.revenue ?? 0) - (client.initial_revenue ?? 0))} de crescimento
+                    {currentShown.month ? ` até ${formatRevenueMonth(currentShown.month)}` : ""}
                   </span>
                 </div>
               )}
@@ -887,7 +904,8 @@ export function ClientBusinessProfile({
       <RevenueHistoryDialog
         open={revenueHistoryOpen}
         onOpenChange={setRevenueHistoryOpen}
-        history={history}
+        history={shownHistory}
+        currentMonth={currentShown.month}
         initialRevenue={client.initial_revenue}
         mentoringStartMonth={mentoringStartMonth}
         client={{

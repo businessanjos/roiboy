@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pickCurrentRevenue, saoPauloMonth } from "../../../supabase/functions/list-clients/currentRevenue";
-import { formatRevenueMonth } from "./clientRevenue";
+import { formatRevenueMonth, revenueGrowthPct } from "./clientRevenue";
 
 describe("Fat. Atual da lista de clientes", () => {
   const legacy = { current_revenue: 85216.72, current_revenue_month: "2026-10" };
@@ -43,5 +43,23 @@ describe("Fat. Atual da lista de clientes", () => {
     expect(formatRevenueMonth("2026-11")).toBe("nov/26");
     expect(formatRevenueMonth("2026-10")).toBe("out/26");
     expect(formatRevenueMonth(null)).toBe("");
+  });
+});
+
+describe("Evolução na ficha do cliente", () => {
+  it("compara o inicial com o último mês fechado, incluindo o que o Clínica Ryka enviou", () => {
+    const current = pickCurrentRevenue(
+      [{ month: "2026-02", revenue: 98323 }, { month: "2026-10", revenue: 90825 }],
+      [{ period_month: "2026-10-01", revenue_brl: 90825 }, { period_month: "2026-11-01", revenue_brl: 160745 }, { period_month: "2026-12-01", revenue_brl: 6200 }],
+      { current_revenue: 90825, current_revenue_month: "2026-10" },
+      "2026-12",
+    );
+    expect(current).toEqual({ revenue: 160745, month: "2026-11" });
+    expect(Math.round(revenueGrowthPct(98323, current.revenue) as number)).toBe(63);
+  });
+
+  it("não calcula evolução sem faturamento inicial ou atual", () => {
+    expect(revenueGrowthPct(null, 160745)).toBeNull();
+    expect(revenueGrowthPct(98323, null)).toBeNull();
   });
 });

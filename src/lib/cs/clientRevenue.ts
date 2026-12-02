@@ -17,6 +17,12 @@ export const formatRevenueMonth = (month: string | null | undefined): string => 
   return format(new Date(Number(match[1]), Number(match[2]) - 1, 1), "MMM/yy", { locale: ptBR });
 };
 
+/** Evolução (%) do faturamento atual sobre o inicial; sem um dos dois não há evolução. */
+export const revenueGrowthPct = (initial: number | null | undefined, current: number | null | undefined): number | null => {
+  if (!initial || initial <= 0 || current == null) return null;
+  return ((current - initial) / initial) * 100;
+};
+
 /** O "faturamento atual" da cliente é sempre o do mês mais recente informado pela equipe. */
 export function latestRevenueMonth(
   history: { month: string; revenue: number | string }[],

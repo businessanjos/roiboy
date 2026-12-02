@@ -54,6 +54,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   history: RevenueHistoryPoint[];
+  /** Mês (YYYY-MM) que vale como "atual"; sem ele, o último da lista. */
+  currentMonth?: string | null;
   initialRevenue: number | null;
   mentoringStartMonth: string | null;
   client?: ClientIdentity;
@@ -121,6 +123,7 @@ export function RevenueHistoryDialog({
   open,
   onOpenChange,
   history,
+  currentMonth,
   initialRevenue,
   mentoringStartMonth,
   client,
@@ -152,7 +155,7 @@ export function RevenueHistoryDialog({
     const values = rows.map((r) => r.revenue);
     const best = rows.reduce((b, r) => (r.revenue > b.revenue ? r : b), rows[0]);
     const worst = rows.reduce((b, r) => (r.revenue < b.revenue ? r : b), rows[0]);
-    const last = rows[rows.length - 1];
+    const last = rows.find((r) => r.month === currentMonth) ?? rows[rows.length - 1];
     const avg = values.reduce((a, b) => a + b, 0) / values.length;
     const total = values.reduce((a, b) => a + b, 0);
     const growth =
@@ -161,7 +164,7 @@ export function RevenueHistoryDialog({
         : null;
     const monthsUp = rows.filter((r) => (r.deltaAbs ?? 0) > 0).length;
     return { best, worst, last, avg, total, growth, monthsUp };
-  }, [rows, initialRevenue]);
+  }, [rows, initialRevenue, currentMonth]);
 
   const chartData = rows.map((r) => ({
     month: monthLabel(r.month),
