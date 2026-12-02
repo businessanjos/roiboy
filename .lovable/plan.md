@@ -16,7 +16,7 @@ Criar, dentro de Vendas > Assinaturas, uma aba "Comissões" para apurar, aprovar
 - Há cobranças pagas de agosto a dezembro de 2026 (novembro: 39 cobranças, R$ 125.916,67).
 - Na leitura guardada mais recente aparecem três vendedores: Darlan Ferreira, Everton Pieri e Jonathan Marcato.
 - A leitura não traz a forma de pagamento da cobrança. Nos ganhos de assinatura, o campo "Forma da Pagamento" tem hoje só "cartão recorrência" (20) e "cartão de crédito" (3).
-- Não existe no ROY um cadastro de vendedor externo: o vendedor da carteira é sempre o responsável pelo negócio.
+- Não existe no ROY um cadastro de vendedor externo: o vendedor da carteira é sempre o responsável pelo negócio (as vendas dos externos estão no nome do Everton).
 
 ## Etapas
 
@@ -26,8 +26,11 @@ Criar, dentro de Vendas > Assinaturas, uma aba "Comissões" para apurar, aprovar
    - Em qualquer caso, o gestor pode corrigir a forma de pagamento de um lançamento, com registro de quem alterou.
 
 2. Vendedores externos
-   - Cadastro simples de vendedor externo (nome, contato, sem login no ROY), feito pela gestão.
-   - Na aba, a gestão pode definir quem recebe a comissão de uma clínica quando não for o responsável pelo negócio. A carteira e o ranking de Assinaturas não mudam.
+   - Hoje as vendas dos externos entram no ROY no nome do Everton. Na aba haverá "Recebedores de comissão": você cria um nome só para pagamento (nome e contato, sem login no ROY).
+   - Em cada clínica, um seletor "Comissão para" permite vincular a venda a esse nome, uma a uma ou várias de uma vez, com filtro pelas vendas do Everton.
+   - A venda vinculada sai da comissão e da contagem de clínicas ativas do Everton e passa a contar para o externo, que tem a própria faixa.
+   - Dá para trocar ou desfazer o vínculo; meses já aprovados não mudam. Fica registrado quem vinculou e quando.
+   - No negócio, no funil, no ranking e no painel Assinaturas nada muda: o responsável continua sendo o Everton.
 
 3. Apuração mensal
    - Para cada vendedor e mês: conta as clínicas ativas dele no último dia do mês (no mês corrente, hoje), define a faixa e aplica a taxa sobre os recebimentos do mês.
@@ -65,7 +68,7 @@ Criar, dentro de Vendas > Assinaturas, uma aba "Comissões" para apurar, aprovar
 ## Pontos que assumi (corrija na revisão, se preciso)
 - Clínicas ativas contadas no último dia do mês apurado.
 - Mês aprovado não é recalculado; ajustes entram no mês seguinte.
-- Externo é uma pessoa sem login no ROY, atribuída à clínica pela gestão.
+- A clínica vinculada a um externo deixa de contar nos ativos e na comissão do Everton.
 
 ## Ideias opcionais
 - Cada vendedor ver o próprio extrato de comissão.
