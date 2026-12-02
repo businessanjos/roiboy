@@ -59,3 +59,13 @@ export function byMethod(entries: CommissionEntryRow[]) {
   return [...map.values()].sort((a, b) => b.commissionCents - a.commissionCents);
 }
 export const formatRate = (rate: number) => `${Number(rate).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+
+/** Pesquisa apenas na lista já autorizada, sem alterar a apuração. */
+export function searchCommissionEntries<T extends { clinic_name: string; recipient_name: string }>(entries: T[], query: string): T[] {
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  const words = normalize(query).trim().split(/\s+/).filter(Boolean);
+  return entries.filter(entry => {
+    const text = normalize(`${entry.clinic_name} ${entry.recipient_name}`);
+    return words.every(word => text.includes(word));
+  });
+}

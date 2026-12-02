@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Archive, BadgeCheck, Banknote, ChevronDown, CircleDollarSign, Download, Hourglass, Loader2, Receipt, Users, Wallet } from "lucide-react";
+import { Archive, BadgeCheck, Banknote, ChevronDown, CircleDollarSign, Download, Hourglass, Loader2, Receipt, Search, SlidersHorizontal, Users, Wallet, X } from "lucide-react";
 import { COMMISSION_METHODS, CR_COMMISSION_TIERS, nextCommissionTier, type CommissionMethod } from "../../../../../supabase/functions/_shared/crCommission";
 import { addMonths, formatBRL, monthLabel, monthLongLabel, type PayPortfolio } from "@/lib/sales/payPortfolio";
 import {
   COMMISSION_METHOD_LABEL, CR_COMMISSION_START, STATUS_LABEL, STATUS_ORDER, byMethod, commissionTotals, filterEntries, filterPeriods,
-  formatRate, isPaidStatus, sellerRows, type CommissionFilters,
+  formatRate, isPaidStatus, sellerRows, searchCommissionEntries, type CommissionFilters,
 } from "@/lib/sales/crCommissionView";
 import { useCanManageCommissions, useCrCommissions, type CommissionAction, type CommissionPeriodRow, type CommissionStatus } from "@/hooks/useCrCommissions";
 import { buildCsv, downloadCsv } from "@/lib/cs/checkinsExport";
@@ -19,6 +19,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +69,10 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
   const [pending, setPending] = useState<{ period: CommissionPeriodRow; action: CommissionAction } | null>(null);
   const [note, setNote] = useState("");
   const [shown, setShown] = useState(40);
+  const [search, setSearch] = useState("");
+  const [listRecipient, setListRecipient] = useState("todos");
+  const [listMethod, setListMethod] = useState("todas");
+  const [listStatus, setListStatus] = useState("todas");
 
   const currentMonth = today.slice(0, 7);
   const months = useMemo(() => {
@@ -90,6 +96,12 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
 
   const periods = useMemo(() => filterPeriods(commissions.periods, filters), [commissions.periods, filters.month, filters.recipient, filters.type, filters.status]);
   const entries = useMemo(() => filterEntries(commissions.entries, commissions.periods, filters), [commissions.entries, commissions.periods, filters.month, filters.recipient, filters.type, filters.method, filters.status]);
+  const listEntries = useMemo(() => searchCommissionEntries(entries, search).filter(e =>
+    (listRecipient === "todos" || e.recipient_key === listRecipient)
+    && (listMethod === "todas" || e.payment_method === listMethod)
+    && (listStatus === "todas" || e.status === listStatus)
+  ), [entries, search, listRecipient, listMethod, listStatus]);
+  const listFilterCount = Number(listRecipient !== "todos") + Number(listMethod !== "todas") + Number(listStatus !== "todas");
   // Com filtro de forma de pagamento, os totais seguem os lançamentos; sem ele, a apuração fechada de cada mês.
   const totals = useMemo(() => {
     if (filters.method === "todas") return commissionTotals(periods);
@@ -294,10 +306,29 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
         </Card>
       </div>
 
-      <SectionHeader icon={Receipt} title={`Lançamentos (${entries.length})`} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SectionHeader icon={Receipt} title={`Lançamentos (${listEntries.length}${listEntries.length !== entries.length ? ` de ${entries.length}` : ""})`} />
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <div className="relative min-w-0 flex-1 sm:w-80">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={search} onChange={e => { setSearch(e.target.value); setShown(40); }} aria-label="Pesquisar lançamentos" placeholder="Buscar clínica ou vendedor" className="h-11 pl-9 pr-11 text-base sm:text-sm" />
+            {search && <Button type="button" variant="ghost" size="icon" className="absolute right-0 top-0 h-11 w-11" aria-label="Limpar pesquisa" onClick={() => { setSearch(""); setShown(40); }}><X className="h-4 w-4" /></Button>}
+          </div>
+          <Popover>
+            <PopoverTrigger asChild><Button variant="outline" className="h-11 gap-2"><SlidersHorizontal className="h-4 w-4" /> Filtros{listFilterCount > 0 && <Badge variant="secondary">{listFilterCount}</Badge>}</Button></PopoverTrigger>
+            <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)] space-y-4">
+              <h3 className="text-sm font-semibold">Filtrar lançamentos</h3>
+              {canManage && <div className="space-y-1.5"><span className="text-xs text-muted-foreground">Vendedor</span><Select value={listRecipient} onValueChange={v => { setListRecipient(v); setShown(40); }}><SelectTrigger className="h-11" aria-label="Vendedor dos lançamentos"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todos os vendedores</SelectItem>{recipients.map(([key, name]) => <SelectItem key={key} value={key}>{name}</SelectItem>)}</SelectContent></Select></div>}
+              <div className="space-y-1.5"><span className="text-xs text-muted-foreground">Forma de pagamento</span><Select value={listMethod} onValueChange={v => { setListMethod(v); setShown(40); }}><SelectTrigger className="h-11" aria-label="Forma dos lançamentos"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todas">Todas as formas</SelectItem>{COMMISSION_METHODS.map(m => <SelectItem key={m} value={m}>{COMMISSION_METHOD_LABEL[m]}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-1.5"><span className="text-xs text-muted-foreground">Situação</span><Select value={listStatus} onValueChange={v => { setListStatus(v); setShown(40); }}><SelectTrigger className="h-11" aria-label="Situação dos lançamentos"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todas">Todas as situações</SelectItem>{STATUS_ORDER.map(s => <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>)}</SelectContent></Select></div>
+              <Button variant="ghost" className="h-11 w-full" disabled={listFilterCount === 0} onClick={() => { setListRecipient("todos"); setListMethod("todas"); setListStatus("todas"); setShown(40); }}>Limpar filtros</Button>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
       <Card>
         <CardContent className="p-0">
-          {entries.length === 0 ? <p className="p-6 text-sm text-muted-foreground">Nenhum lançamento neste filtro.</p> : (
+          {listEntries.length === 0 ? <p className="p-6 text-sm text-muted-foreground">Nenhum lançamento encontrado.</p> : (
             <div className="max-h-[32rem] overflow-auto">
               <table className="w-full min-w-[52rem] text-sm">
                 <thead className="sticky top-0 z-10 bg-card">
@@ -313,7 +344,7 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
                   </tr>
                 </thead>
                 <tbody>
-                  {entries.slice(0, shown).map(e => {
+                  {listEntries.slice(0, shown).map(e => {
                     const editable = canManage && e.deal_id && e.kind !== "estorno" && (e.status === "em_apuracao");
                     return (
                       <tr key={e.id} className="border-b border-border/50 last:border-0" data-testid="commission-entry-row">
@@ -343,8 +374,8 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
               </table>
             </div>
           )}
-          {entries.length > shown && (
-            <div className="border-t p-2 text-center"><Button variant="ghost" size="sm" onClick={() => setShown(n => n + 80)}>Mostrar mais ({entries.length - shown})</Button></div>
+          {listEntries.length > shown && (
+            <div className="border-t p-2 text-center"><Button variant="ghost" size="sm" onClick={() => setShown(n => n + 80)}>Mostrar mais ({listEntries.length - shown})</Button></div>
           )}
         </CardContent>
       </Card>
