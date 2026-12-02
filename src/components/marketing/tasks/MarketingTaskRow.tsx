@@ -8,7 +8,7 @@ import { MarketingTask } from "@/hooks/useMarketingTasks";
 import { cn } from "@/lib/utils";
 import { GripVertical, AlertCircle } from "lucide-react";
 import { readTaskDetails } from "@/lib/marketing/taskDetails";
-import { TaskPeopleAndLabels } from "./TaskPeopleAndLabels";
+import { TaskPeopleAndLabels, TaskRequestedMark } from "./TaskPeopleAndLabels";
 import { TaskCardCover } from "./TaskCover";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { taskPersonPresentation } from "@/lib/marketing/taskPresentation";
@@ -141,6 +141,7 @@ export function MarketingTaskRow({ task, onEdit, onToggleComplete, selectionMode
         ) : (
           <span className="text-sm text-muted-foreground/50">—</span>
         )}
+        <TaskRequestedMark task={task} className="flex" />
       </div>
 
       {/* Status */}

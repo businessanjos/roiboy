@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { MarketingTask } from "@/hooks/useMarketingTasks";
 import { Button } from "@/components/ui/button";
 import { readTaskDetails } from "@/lib/marketing/taskDetails";
-import { TaskPeopleAndLabels } from "./TaskPeopleAndLabels";
+import { TaskPeopleAndLabels, TaskRequestedMark } from "./TaskPeopleAndLabels";
 import { TaskCardCover } from "./TaskCover";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { TaskSelectionProps } from "./TaskSelection";
@@ -154,7 +154,8 @@ export function MarketingKanbanCard({
           <TaskPeopleAndLabels task={task} />
 
           {/* Meta info */}
-          <div className="flex items-center gap-2 mt-2 flex-wrap">
+          <div className="mt-2 flex items-end gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {/* Media attachments indicator */}
             {task.media_attachments && task.media_attachments.length > 0 && (
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -203,6 +204,8 @@ export function MarketingKanbanCard({
             >
               {priorityConfig[task.priority].label}
             </span>
+          </div>
+            <TaskRequestedMark task={task} className="pb-0.5" />
           </div>
         </div>
 
