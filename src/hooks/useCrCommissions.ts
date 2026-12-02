@@ -96,13 +96,36 @@ export function useCrCommissions(options: { enabled: boolean; canManage: boolean
 
   // Recalcula uma vez para cada leitura nova e completa do RykaPay.
   const lastSynced = useRef<string | null>(null);
+  const checking = useRef(false);
   useEffect(() => {
+    // Durante a conferência pedida no botão Apurar, o recálculo é feito por ela, uma vez só.
+    if (checking.current) return;
     if (!enabled || !options.canManage || !options.portfolioAt || options.portfolioPartial) return;
     if (lastSynced.current === options.portfolioAt) return;
     lastSynced.current = options.portfolioAt;
     sync.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, options.canManage, options.portfolioAt, options.portfolioPartial]);
+
+  /**
+   * Botão Apurar: consulta o RykaPay agora e recalcula com essa leitura.
+   * Leitura incompleta não recalcula nada (`partial`), para nunca tratar parcela não lida como não paga.
+   */
+  const check = useMutation({
+    mutationFn: async (read: () => Promise<{ data?: { generatedAt: string; partial: boolean }; isError: boolean; error: unknown }>) => {
+      checking.current = true;
+      try {
+        const fresh = await read();
+        if (fresh.isError || !fresh.data) throw new Error(fresh.error instanceof Error ? fresh.error.message : "Não foi possível consultar o RykaPay. Tente novamente.");
+        if (fresh.data.partial) return { partial: true };
+        lastSynced.current = fresh.data.generatedAt;
+        const result = await sync.mutateAsync();
+        return { partial: result?.skipped === "partial" };
+      } finally {
+        checking.current = false;
+      }
+    },
+  });
 
   const setStatus = useMutation({
     mutationFn: async (input: { periodId: string; action: CommissionAction; note?: string }) => {
@@ -149,6 +172,6 @@ export function useCrCommissions(options: { enabled: boolean; canManage: boolean
     periods: data.data?.periods ?? [], entries: data.data?.entries ?? [],
     sellers: setup.data?.sellers ?? [], assignments: setup.data?.assignments ?? [],
     isLoading: enabled && data.isLoading, isError: data.isError, isSyncing: sync.isPending,
-    setStatus, saveSeller, assign, setMethod,
+    check, setStatus, saveSeller, assign, setMethod,
   };
 }

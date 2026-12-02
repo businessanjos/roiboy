@@ -1,5 +1,5 @@
 /** Apresentação da aba Comissões (Assinaturas do CR): rótulos, filtros e somas. Nenhuma regra de cálculo mora aqui. */
-import { COMMISSION_METHOD_LABEL, CR_COMMISSION_START, type CommissionMethod } from "../../../supabase/functions/_shared/crCommission";
+import { COMMISSION_METHOD_LABEL, CR_COMMISSION_START, type CommissionAssignment, type CommissionMethod, type InstallmentCheck, type InstallmentStatus } from "../../../supabase/functions/_shared/crCommission";
 import type { CommissionEntryRow, CommissionPeriodRow, CommissionStatus } from "@/hooks/useCrCommissions";
 
 export { COMMISSION_METHOD_LABEL, CR_COMMISSION_START };
@@ -67,5 +67,26 @@ export function searchCommissionEntries<T extends { clinic_name: string; recipie
   return entries.filter(entry => {
     const text = normalize(`${entry.clinic_name} ${entry.recipient_name}`);
     return words.every(word => text.includes(word));
+  });
+}
+
+export const INSTALLMENT_LABEL: Record<InstallmentStatus, string> = { paga: "Paga", a_vencer: "A vencer", em_atraso: "Em atraso", cancelada: "Cancelada" };
+export const INSTALLMENT_ORDER: InstallmentStatus[] = ["paga", "a_vencer", "em_atraso", "cancelada"];
+/** Vínculos de recebedor no formato que o cálculo usa, para a conferência atribuir cada parcela a quem recebe a comissão. */
+export function assignmentMap(assignments: { deal_id: string; external_seller_id: string | null; payment_method: string | null }[], sellers: { id: string; name: string }[]) {
+  const names = new Map(sellers.map(s => [s.id, s.name]));
+  const map: Record<string, CommissionAssignment> = {};
+  for (const a of assignments) {
+    const name = a.external_seller_id ? names.get(a.external_seller_id) : undefined;
+    map[a.deal_id] = { recipient: name ? { id: a.external_seller_id as string, name } : null, method: a.payment_method };
+  }
+  return map;
+}
+/** Parcelas do período e do vendedor escolhidos na aba; "todo o período" vai de novembro/2026 até o mês atual. */
+export function filterInstallments(rows: InstallmentCheck[], f: Pick<CommissionFilters, "month" | "recipient" | "type">, currentMonth: string) {
+  return rows.filter(r => {
+    const month = r.day.slice(0, 7);
+    return month >= CR_COMMISSION_START && (f.month === "todos" ? month <= currentMonth : month === f.month)
+      && (f.recipient === "todos" || r.recipientKey === f.recipient) && (f.type === "todos" || (f.type === "externo") === r.isExternal);
   });
 }

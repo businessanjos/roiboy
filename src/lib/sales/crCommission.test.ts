@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CR_COMMISSION_START, buildCommission, commissionRate, nextCommissionTier, resolveMethod, type CommissionEntry } from "../../../supabase/functions/_shared/crCommission";
+import { CR_COMMISSION_START, buildCommission, commissionRate, listInstallments, nextCommissionTier, resolveMethod, type CommissionEntry } from "../../../supabase/functions/_shared/crCommission";
 import type { PayPortfolio, PortfolioClinic, PortfolioContract } from "../../../supabase/functions/_shared/rykaPayPortfolio";
 
 const TODAY = "2026-12-02";
@@ -60,6 +60,25 @@ describe("comissão das assinaturas do CR", () => {
     expect(now.map(e => [e.competenceMonth, e.paidOn, e.baseCents])).toEqual([["2026-11", "2026-11-13", 250000]]);
     const later = buildCommission({ ...input, today: "2026-12-13" }).entries;
     expect(later.map(e => e.competenceMonth)).toEqual(["2026-11", "2026-12"]);
+  });
+
+  it("conferência com o RykaPay diz, parcela a parcela, se foi paga, está a vencer, em atraso ou cancelada", () => {
+    const sale = annual("s1", [
+      inv("p1", "2026-11-05", 300000), inv("p2", "2026-11-20", 300000, "pendente"),
+      inv("p3", "2026-12-20", 300000, "pendente"), inv("p4", "2026-11-25", 300000, "cancelado"),
+    ], 1200000);
+    const rows = listInstallments({ portfolio: portfolio([clinic("d1", "Ana", [sale])]), today: TODAY });
+    expect(rows.map(r => [r.key.split(":").pop(), r.day, r.status])).toEqual([
+      ["p1", "2026-11-05", "paga"], ["p2", "2026-11-20", "em_atraso"], ["p4", "2026-11-25", "cancelada"], ["p3", "2026-12-20", "a_vencer"],
+    ]);
+    expect(rows[0]).toMatchObject({ recipientKey: "user:Ana", clinicName: "Clínica d1", amountCents: 300000, paidOn: "2026-11-05" });
+  });
+
+  it("na conferência, cartão quitado no dia da compra aparece pago na parcela de cada mês", () => {
+    const paidUpFront = (id: string, due: string) => ({ id, amountCents: 250000, dueDate: due, paidAt: "2026-11-13", situation: "pago" });
+    const sale = annual("s1", [paidUpFront("p1", "2026-11-13"), paidUpFront("p2", "2026-12-13")], 500000);
+    const rows = listInstallments({ portfolio: portfolio([clinic("d1", "Ana", [sale])]), today: TODAY });
+    expect(rows.map(r => [r.day, r.paidOn, r.status])).toEqual([["2026-11-13", "2026-11-13", "paga"], ["2026-12-13", "2026-11-13", "paga"]]);
   });
 
   it(`meses antes de ${CR_COMMISSION_START} ficam arquivados`, () => {

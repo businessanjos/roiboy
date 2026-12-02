@@ -194,7 +194,7 @@ export default function SalesSubscriptions() {
       {tab === "comissoes" && (
         <>
           {notices}
-          <CommissionTab portfolio={query.data} today={today} onOpenDeal={setOpenDealId} />
+          <CommissionTab portfolio={query.data} today={today} onOpenDeal={setOpenDealId} onReadPay={query.refetch} />
         </>
       )}
 

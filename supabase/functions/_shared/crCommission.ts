@@ -86,6 +86,60 @@ const commissionOf = (baseCents: number, rate: number) => Math.round((baseCents 
 const periodId = (recipientKey: string, month: string) => `${recipientKey}|${month}`;
 const contractPrefix = (c: PortfolioContract) => `${c.source}:${c.id}:`;
 
+/**
+ * Paid charges of a contract, oldest first, with the day each one counts on.
+ * A sale split on the card is marked paid in full on the purchase day: each instalment then counts on its own due date.
+ */
+function paidCharges(contract: PortfolioContract) {
+  const paid = contract.invoices
+    .flatMap(f => { const paidDay = f.situation === "pago" ? payDay(f.paidAt) ?? payDay(f.dueDate) : null; return paidDay ? [{ f, paidDay }] : []; })
+    .sort((a, b) => a.paidDay.localeCompare(b.paidDay));
+  const sameDay = new Map<string, number>();
+  for (const { paidDay } of paid) sameDay.set(paidDay, (sameDay.get(paidDay) ?? 0) + 1);
+  return paid.map(({ f, paidDay }) => {
+    const due = payDay(f.dueDate);
+    return { f, paidDay, day: (sameDay.get(paidDay) ?? 0) > 1 && due && due > paidDay ? due : paidDay };
+  });
+}
+
+export type InstallmentStatus = "paga" | "a_vencer" | "em_atraso" | "cancelada";
+export type InstallmentCheck = {
+  key: string; dealId: string; clinicName: string; recipientKey: string; recipientName: string; isExternal: boolean;
+  contractKind: PortfolioContract["kind"]; amountCents: number | null; dueDate: string | null; paidOn: string | null;
+  /** Day the charge belongs to: the day it counts for commission when paid, otherwise its due date. */
+  day: string; status: InstallmentStatus;
+};
+/**
+ * Every charge RykaPay reports for the portfolio with its payment situation, so management can check what was
+ * really paid before closing a month. Read-only: it never creates or changes commission entries.
+ */
+export function listInstallments(input: {
+  portfolio: PayPortfolio; today: string; assignments?: Record<string, CommissionAssignment | undefined>;
+}): InstallmentCheck[] {
+  const rows: InstallmentCheck[] = [];
+  for (const clinic of input.portfolio.clinics) {
+    const recipient = recipientOf(clinic, input.assignments ?? {});
+    for (const contract of clinic.contracts) {
+      const paid = new Map(paidCharges(contract).map(p => [p.f.id, p]));
+      for (const f of contract.invoices) {
+        const hit = paid.get(f.id);
+        const due = payDay(f.dueDate);
+        const cancelled = f.situation === "cancelado";
+        // A charge that is neither paid nor cancelled and has no due date cannot be placed in a month: left out.
+        const day = hit ? hit.day : cancelled ? due ?? payDay(f.paidAt) : due;
+        if (!day) continue;
+        rows.push({
+          key: `${contractPrefix(contract)}${f.id}`, dealId: clinic.dealId, clinicName: clinic.name,
+          recipientKey: recipient.key, recipientName: recipient.name, isExternal: recipient.external,
+          contractKind: contract.kind, amountCents: f.amountCents, dueDate: due, paidOn: hit ? hit.paidDay : null, day,
+          status: hit ? "paga" : cancelled ? "cancelada" : day < input.today ? "em_atraso" : "a_vencer",
+        });
+      }
+    }
+  }
+  return rows.sort((a, b) => a.day.localeCompare(b.day) || a.clinicName.localeCompare(b.clinicName));
+}
+
 export function buildCommission(input: {
   portfolio: PayPortfolio;
   /** Today in São Paulo (yyyy-MM-dd). */
@@ -124,9 +178,7 @@ export function buildCommission(input: {
         override: assignments[clinic.dealId]?.method, provider: contract.paymentMethod,
         dealField: input.dealMethods?.[clinic.dealId], kind: contract.kind, source: contract.source,
       });
-      const paid = contract.invoices
-        .flatMap(f => { const day = f.situation === "pago" ? payDay(f.paidAt) ?? payDay(f.dueDate) : null; return day ? [{ f, day }] : []; })
-        .sort((a, b) => a.day.localeCompare(b.day));
+      const paid = paidCharges(contract);
       for (const { f } of paid) paidNow.add(`${prefix}${f.id}`);
       if (!paid.length) continue;
       paidNow.add(`${prefix}pix`);
@@ -144,23 +196,18 @@ export function buildCommission(input: {
         const key = `${prefix}pix`;
         if (frozenKeys.has(key)) continue;
         const charged = contract.invoices.filter(f => f.situation !== "cancelado").reduce((s, f) => s + (f.amountCents ?? 0), 0);
-        const month = paid[0].day.slice(0, 7);
+        const month = paid[0].paidDay.slice(0, 7);
         drafts.push({
-          ...common, chargeKey: key, competenceMonth: openMonth(recipient.key, month), paidOn: paid[0].day,
+          ...common, chargeKey: key, competenceMonth: openMonth(recipient.key, month), paidOn: paid[0].paidDay,
           paymentMethod: "pix", methodSource: contractMethod.source, kind: "pix_integral",
           baseCents: contract.totalCents && contract.totalCents > 0 ? contract.totalCents : charged,
         });
         continue;
       }
       // Card and boleto: month by month, following each payment received.
-      // A sale split on the card is marked paid in full on the purchase day: each instalment then counts on its own due date.
-      const sameDay = new Map<string, number>();
-      for (const { day } of paid) sameDay.set(day, (sameDay.get(day) ?? 0) + 1);
-      for (const { f, day: paidDay } of paid) {
+      for (const { f, day } of paid) {
         const key = `${prefix}${f.id}`;
         if (frozenKeys.has(key) || !f.amountCents) continue;
-        const due = payDay(f.dueDate);
-        const day = (sameDay.get(paidDay) ?? 0) > 1 && due && due > paidDay ? due : paidDay;
         if (day > today) continue;
         const own = contractMethod.source === "gestao" ? null : methodFromProvider(f.paymentMethod);
         drafts.push({

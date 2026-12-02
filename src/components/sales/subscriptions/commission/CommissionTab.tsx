@@ -1,17 +1,18 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Archive, BadgeCheck, Banknote, ChevronDown, CircleDollarSign, Download, Hourglass, Loader2, Receipt, Search, SlidersHorizontal, Users, Wallet, X } from "lucide-react";
-import { COMMISSION_METHODS, CR_COMMISSION_TIERS, nextCommissionTier, type CommissionMethod } from "../../../../../supabase/functions/_shared/crCommission";
+import { Archive, BadgeCheck, Banknote, ChevronDown, CircleDollarSign, Download, Hourglass, Loader2, Receipt, Search, ShieldCheck, SlidersHorizontal, Users, Wallet, X } from "lucide-react";
+import { COMMISSION_METHODS, CR_COMMISSION_TIERS, listInstallments, nextCommissionTier, type CommissionMethod } from "../../../../../supabase/functions/_shared/crCommission";
 import { addMonths, formatBRL, monthLabel, monthLongLabel, type PayPortfolio } from "@/lib/sales/payPortfolio";
 import {
-  COMMISSION_METHOD_LABEL, CR_COMMISSION_START, STATUS_LABEL, STATUS_ORDER, byMethod, commissionTotals, filterEntries, filterPeriods,
+  COMMISSION_METHOD_LABEL, CR_COMMISSION_START, STATUS_LABEL, STATUS_ORDER, assignmentMap, byMethod, commissionTotals, filterEntries, filterInstallments, filterPeriods,
   formatRate, isPaidStatus, sellerRows, searchCommissionEntries, type CommissionFilters,
 } from "@/lib/sales/crCommissionView";
 import { useCanManageCommissions, useCrCommissions, type CommissionAction, type CommissionPeriodRow, type CommissionStatus } from "@/hooks/useCrCommissions";
 import { buildCsv, downloadCsv } from "@/lib/cs/checkinsExport";
 import { IndicatorCard, SectionHeader } from "@/components/sales/subscriptions/PortfolioParts";
 import { CommissionRecipientsDialog } from "./CommissionRecipientsDialog";
+import { CommissionCheckDialog } from "./CommissionCheckDialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,12 +61,17 @@ function TierProgress({ active, rate }: { active: number; rate: number }) {
   );
 }
 
-export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: PayPortfolio; today: string; onOpenDeal: (dealId: string) => void }) {
+export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
+  portfolio?: PayPortfolio; today: string; onOpenDeal: (dealId: string) => void;
+  /** Consulta o RykaPay agora (a mesma leitura do botão Atualizar da página). */
+  onReadPay: () => Promise<{ data?: PayPortfolio; isError: boolean; error: unknown }>;
+}) {
   const [params, setParams] = useSearchParams();
   const manage = useCanManageCommissions();
   const canManage = manage.data === true;
   const commissions = useCrCommissions({ enabled: !manage.isLoading, canManage, portfolioAt: portfolio?.generatedAt, portfolioPartial: portfolio?.partial });
   const [recipientsOpen, setRecipientsOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
   const [pending, setPending] = useState<{ period: CommissionPeriodRow; action: CommissionAction } | null>(null);
   const [note, setNote] = useState("");
   const [shown, setShown] = useState(40);
@@ -128,6 +134,14 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
   const archived = useMemo(() => commissions.periods.filter(p => p.month < CR_COMMISSION_START), [commissions.periods]);
   const oneMonth = filters.month !== "todos";
   const periodLabel = oneMonth ? monthLongLabel(filters.month) : "todo o período";
+
+  // Conferência parcela a parcela: só é montada com a janela aberta, sobre a leitura que acabou de chegar.
+  const installments = useMemo(() => {
+    if (!checkOpen || !portfolio) return [];
+    const all = listInstallments({ portfolio, today, assignments: assignmentMap(commissions.assignments, commissions.sellers) });
+    return filterInstallments(all, filters, currentMonth);
+  }, [checkOpen, portfolio, today, commissions.assignments, commissions.sellers, filters.month, filters.recipient, filters.type, currentMonth]);
+  const runCheck = () => { setCheckOpen(true); commissions.check.mutate(onReadPay); };
 
   const runAction = async () => {
     if (!pending) return;
@@ -202,6 +216,9 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
         </Select>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {commissions.isSyncing && <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Atualizando apuração</span>}
+          {canManage && <Button size="sm" className="h-11 sm:h-9" onClick={runCheck} disabled={commissions.check.isPending}>
+            {commissions.check.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />} Apurar
+          </Button>}
           {canManage && <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={() => setRecipientsOpen(true)}><Users className="h-4 w-4" strokeWidth={1.5} /> Recebedores</Button>}
           <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={exportSheet} disabled={!entries.length}><Download className="h-4 w-4" strokeWidth={1.5} /> Exportar</Button>
         </div>
@@ -438,6 +455,11 @@ export function CommissionTab({ portfolio, today, onOpenDeal }: { portfolio?: Pa
         </AlertDialogContent>
       </AlertDialog>
 
+      {canManage && (
+        <CommissionCheckDialog open={checkOpen} onOpenChange={setCheckOpen} rows={installments} periodLabel={periodLabel} today={today}
+          running={commissions.check.isPending} error={commissions.check.isError ? (commissions.check.error as Error).message : null}
+          partial={commissions.check.data?.partial === true} onRetry={runCheck} onOpenDeal={onOpenDeal} />
+      )}
       {canManage && (
         <CommissionRecipientsDialog open={recipientsOpen} onOpenChange={setRecipientsOpen} clinics={portfolio?.clinics ?? []}
           sellers={commissions.sellers} assignments={commissions.assignments} saveSeller={commissions.saveSeller} assign={commissions.assign} />
