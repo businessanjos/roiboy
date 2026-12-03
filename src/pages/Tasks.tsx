@@ -4,7 +4,7 @@ import { usePersistedFilter } from "@/hooks/usePersistedFilter";
 import { isManagementUser } from "@/lib/access/managementRoles";
 import { parseLocalDate } from "@/lib/dateUtils";
 import { Link, useNavigate } from "react-router-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -113,12 +113,15 @@ import {
   buildSearchTasksCountsParams,
   fetchSearchTasksPage,
   fetchAllSearchTaskIds,
-  fetchSearchTasksUpTo,
   exportTaskIds,
   fetchSearchTasksCounts,
   type TaskFilterInput,
 } from "@/lib/tasks/searchTasksRpcParams";
 import { fetchInBatches } from "@/lib/tasks/fetchInBatches";
+import { withTaskRelations } from "@/lib/tasks/fetchTaskRelations";
+import { mergeTaskPages, nextAutoLoadStep } from "@/lib/tasks/taskRelations";
+import { useAutoLoadMore } from "@/hooks/useAutoLoadMore";
+import { VirtualRows } from "@/components/tasks/VirtualRows";
 import { ptBR } from "date-fns/locale";
 
 interface User {
@@ -185,33 +188,32 @@ interface Task {
 type SortOption = "priority" | "due_date" | "created_at" | "responsible" | "stage";
 type SortDirection = "asc" | "desc";
 
-const TASKS_SELECT = `
-            *,
-            clients:client_id (id, full_name),
-            deals:deal_id (
-              id, 
-              title, 
-              client_id,
-              lead_id,
-              contact_name,
-              contact_phone,
-              stage_id,
-              stage:deal_stages(id, name, color),
-              client:clients(id, full_name, phone_e164),
-              lead:leads(id, full_name, phone)
-            ),
-            leads:lead_id (id, full_name),
-            assigned_user:users!internal_tasks_assigned_to_fkey (id, name, avatar_url, is_active),
-            activity_type:activity_types!internal_tasks_activity_type_id_fkey (id, name, color, sector_id)
-          `;
+
+/** Um bloco de tarefas já carregado. */
+interface TasksPage {
+  rows: Task[];
+  /** Linhas lidas do servidor neste bloco (base do próximo deslocamento). */
+  fetched: number;
+  hasMore: boolean;
+  totalFromSearch?: number;
+}
+
+// Sem busca: bloco do histórico lido por vez e quantos cartões o quadro revela
+// a cada chegada ao fim. Com busca: resultados pedidos por bloco — a consulta
+// de busca custa o mesmo para 50 ou 500 linhas, então cada chamada já traz um
+// bloco grande e a rolagem dentro dele não volta ao servidor.
+const LIST_CHUNK = 1000;
+const REVEAL_STEP = 50;
+const SEARCH_PAGE = 500;
 
 /** Hidrata linhas completas na ordem dos ids, em lotes de 150, propagando erros. */
 async function hydrateTasks(ids: string[]): Promise<Task[]> {
   if (ids.length === 0) return [];
-  const rows = await fetchInBatches<Task>(ids, 150, async (batchIds) => {
-    const { data, error } = await supabase.from("internal_tasks").select(TASKS_SELECT).in("id", batchIds);
-    return { data: data as Task[] | null, error };
+  const base = await fetchInBatches<any>(ids, 150, async (batchIds) => {
+    const { data, error } = await supabase.from("internal_tasks").select("*").in("id", batchIds);
+    return { data: data as any[] | null, error };
   });
+  const rows = (await withTaskRelations(base)) as unknown as Task[];
   const byId = new Map(rows.map((t) => [t.id, t]));
   return ids.map((id) => byId.get(id)).filter(Boolean) as Task[];
 }
@@ -295,11 +297,13 @@ export default function Tasks() {
   const [followUpDealId, setFollowUpDealId] = useState<string | null>(null);
   const [selectedDealForDetail, setSelectedDealForDetail] = useState<FullDeal | null>(null);
   const [isDealDetailOpen, setIsDealDetailOpen] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [loadedChunks, setLoadedChunks] = useState(1);
-  // Kanban com busca: quantas tarefas já reveladas (continuação "Carregar mais").
-  const [kanbanSearchLimit, setKanbanSearchLimit] = useState(200);
+  // Rolagem contínua: quantos cartões cada coluna do quadro mostra (cresce
+  // sozinho ao chegar ao fim).
+  const [kanbanLimit, setKanbanLimit] = useState(REVEAL_STEP);
+  const [longestColumn, setLongestColumn] = useState(0);
+  // Buscas automáticas seguidas sem a pessoa rolar (filtro com poucos resultados).
+  const autoFetchesRef = useRef(0);
+  const [autoPaused, setAutoPaused] = useState(false);
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showSlowLoadMessage, setShowSlowLoadMessage] = useState(false);
   const [tasksFiltersOpen, setTasksFiltersOpen] = useState(false);
@@ -322,10 +326,6 @@ export default function Tasks() {
 
   const serverSearch = debouncedSearch.length >= 2 ? debouncedSearch : "";
 
-  // Ao trocar de contexto, volta a carregar apenas o primeiro bloco.
-  useEffect(() => {
-    setLoadedChunks(1);
-  }, [serverSearch, filterUser, currentSector?.id]);
 
 
   const isHistoricalUserFilter = filterUser !== "all" && filterUser !== "mine";
@@ -407,17 +407,32 @@ export default function Tasks() {
   // No need to set default tab - "all" is the default
 
   // Fetch tasks with React Query
-  const { data: tasksResult, isLoading: loading, isFetching: fetchingTasks, error: tasksError, refetch: refetchTasks } = useQuery({
+  // Carregamento em blocos: cada bloco novo é somado aos anteriores (nunca
+  // baixa de novo o que já está na tela) e é pedido sozinho ao rolar até o fim.
+  const {
+    data: tasksPages,
+    isLoading: loading,
+    isFetching: fetchingAnyTasks,
+    isFetchingNextPage: fetchingMoreTasks,
+    hasNextPage: hasNextTasksPage,
+    fetchNextPage: fetchMoreTasks,
+    isPlaceholderData: showingPreviousTasks,
+    error: tasksError,
+    refetch: refetchTasks,
+  } = useInfiniteQuery({
     queryKey: [
       "internal-tasks", filterUser, currentUser?.id, currentSector?.id, serverSearch,
-      serverSearch ? currentPage : loadedChunks, serverSearch ? pageSize : null,
       // Com busca, filtros/aba/ordem/modo são aplicados no servidor e entram na chave.
       serverSearch
-        ? [viewMode, viewMode === "kanban" ? kanbanSearchLimit : activeTab, filterActivityType, filterStage, filterLead,
+        ? [viewMode, viewMode === "kanban" ? null : activeTab, filterActivityType, filterStage, filterLead,
            filterDateStart, filterDateEnd, sortBy, sortDirection, statusesKey]
         : null,
     ],
-    queryFn: async () => {
+    initialPageParam: 0,
+    getNextPageParam: (last: TasksPage, all: TasksPage[]) =>
+      last.hasMore ? all.reduce((n, pg) => n + pg.fetched, 0) : undefined,
+    queryFn: async ({ pageParam }): Promise<TasksPage> => {
+      const offset = Number(pageParam) || 0;
       // First, get activity type IDs for the current sector to filter server-side
       let sectorActivityTypeIds: string[] | null = null;
       if (currentSector?.id) {
@@ -442,10 +457,8 @@ export default function Tasks() {
       // sem busca, o caminho atual (sector/user .or direto na tabela) já é
       // seguro e eficiente.
       if (safeSearch) {
-        // Paginação 100% no servidor: pedimos exatamente a página exibida
-        // (p_limit = pageSize, p_offset = (page-1) * pageSize) em vez de
-        // varrer até 200.000 ids antes de montar a lista. O total exato
-        // (para o pager) vem da mesma RPC, na coluna total_count.
+        // Paginação 100% no servidor: cada bloco pede só as próximas linhas
+        // (p_limit/p_offset); o total exato vem da mesma RPC (total_count).
         const isKanban = viewMode === "kanban";
         const rpcParams = buildSearchTasksRpcParams({
           ...buildFilterInput(sectorActivityTypeIds, safeSearch),
@@ -453,24 +466,25 @@ export default function Tasks() {
           tab: isKanban ? null : activeTab,
           sortBy,
           sortDirection,
-          limit: pageSize,
-          offset: isKanban ? 0 : (currentPage - 1) * pageSize,
+          limit: SEARCH_PAGE,
+          offset,
         });
-        // Kanban: páginas reais com offset até o limite revelado (o teto de
-        // linhas do servidor nunca corta nem repete as mesmas 1000).
-        const { ids: pageIds, total } = isKanban
-          ? await fetchSearchTasksUpTo(tasksRpc, rpcParams, kanbanSearchLimit)
-          : await fetchSearchTasksPage(tasksRpc, rpcParams);
+        const { ids: pageIds, total } = await fetchSearchTasksPage(tasksRpc, rpcParams);
 
         const orderedRows = await hydrateTasks(pageIds);
-        return { rows: orderedRows, hasMore: false, totalFromSearch: total };
+        return {
+          rows: orderedRows,
+          fetched: pageIds.length,
+          hasMore: pageIds.length > 0 && offset + pageIds.length < total,
+          totalFromSearch: total,
+        };
       }
 
       const buildQuery = () => {
 
         let q = supabase
           .from("internal_tasks")
-          .select(TASKS_SELECT);
+          .select("*");
 
         // Sector filter (server-side). Inclui NULL para não perder tarefas
         // de leads criados via automação sem tipo de atividade definido.
@@ -490,35 +504,26 @@ export default function Tasks() {
         return q;
       };
 
-      // Primeira abertura é sempre leve (1 bloco). O volume cresce apenas sob
-      // demanda pelo botão "Carregar mais", inclusive na auditoria nominal —
-      // assim filtros amplos nunca travam a tela no carregamento inicial.
-      const PAGE = 1000;
-      const MAX_PAGES = Math.max(1, loadedChunks);
-      const all: Task[] = [];
-      let from = 0;
-      let hasMore = false;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const { data, error } = await buildQuery()
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(from, from + PAGE - 1);
-        if (error) throw error;
-        const chunk = (data || []) as Task[];
-        all.push(...chunk);
-        if (chunk.length < PAGE) break;
-        from += PAGE;
-        if (page === MAX_PAGES - 1) hasMore = true;
-      }
-
-      return { rows: all, hasMore };
+      // Um bloco por vez, na ordem de criação. Os vínculos (negócio, lead,
+      // cliente, responsável, tipo) são lidos à parte, por id — embutidos na
+      // consulta eles eram a parte lenta da tela.
+      const { data, error } = await buildQuery()
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + LIST_CHUNK - 1);
+      if (error) throw error;
+      const chunk = (data || []) as any[];
+      const rows = (await withTaskRelations(chunk)) as unknown as Task[];
+      return { rows, fetched: chunk.length, hasMore: chunk.length === LIST_CHUNK };
     },
     staleTime: 30000,
     placeholderData: (prev) => prev,
   });
 
-  const tasks = tasksResult?.rows ?? [];
-  const hasMoreTasks = !!tasksResult?.hasMore;
+  const fetchingTasks = fetchingAnyTasks && !fetchingMoreTasks;
+  const tasks = useMemo(() => mergeTaskPages(tasksPages?.pages ?? []), [tasksPages]);
+  const hasMoreTasks = !!hasNextTasksPage;
+  const totalFromSearch = tasksPages?.pages?.[tasksPages.pages.length - 1]?.totalFromSearch;
 
   // Total real de tarefas no histórico (mesmos filtros de servidor), só contagem.
   const { data: totalHistoryCountRaw } = useQuery({
@@ -556,7 +561,7 @@ export default function Tasks() {
   });
 
   // Com busca, o total vem da própria página (mesmo predicado, aba e filtros).
-  const totalHistoryCount = serverSearch ? tasksResult?.totalFromSearch : totalHistoryCountRaw;
+  const totalHistoryCount = serverSearch ? totalFromSearch : totalHistoryCountRaw;
 
   // Contagens por aba e indicadores com busca: mesmo predicado no servidor,
   // sobre todas as correspondências (não só a página carregada).
@@ -1124,21 +1129,38 @@ export default function Tasks() {
     return sorted;
   }, [serverSearch, filteredTasks, sortBy, sortDirection]);
 
-  // Pagination
-  // Com busca ativa (serverSearch), `tasks` já chega paginado pelo servidor
-  // (RPC search_tasks_page com p_limit/p_offset), então a página exibida é
-  // o próprio resultado — não repetimos a fatia local (isso causaria página
-  // vazia a partir da 2ª, já que o array local só tem `pageSize` itens) e o
-  // total de páginas vem da contagem exata do servidor (totalHistoryCount).
-  const totalPages = serverSearch
-    ? Math.max(1, Math.ceil((totalHistoryCount ?? sortedTasks.length) / pageSize))
-    : Math.max(1, Math.ceil(sortedTasks.length / pageSize));
-  const safePage = serverSearch ? currentPage : Math.min(currentPage, totalPages);
-  const paginatedTasks = useMemo(() => {
-    if (serverSearch) return sortedTasks;
-    const start = (safePage - 1) * pageSize;
-    return sortedTasks.slice(start, start + pageSize);
-  }, [sortedTasks, safePage, pageSize, serverSearch]);
+  // Rolagem contínua (sem páginas nem botão): a lista recebe todas as tarefas
+  // carregadas e desenha só as que estão perto da tela (VirtualRows); o quadro
+  // mostra os cartões de cada coluna aos poucos. Ao chegar ao fim, o próximo
+  // bloco do histórico é buscado sozinho.
+  const paginatedTasks = sortedTasks;
+  const isKanbanView = viewMode === "kanban";
+  const shownCount = isKanbanView ? Math.min(kanbanLimit, longestColumn) : sortedTasks.length;
+  const loadedCount = isKanbanView ? longestColumn : sortedTasks.length;
+  const loadMoreRef = useAutoLoadMore({
+    // Enquanto um filtro novo ainda carrega, a tela mostra o resultado anterior:
+    // nada de buscar "mais" em cima dele.
+    enabled: !autoPaused && !tasksError && !showingPreviousTasks,
+    busy: fetchingMoreTasks,
+    tick: `${viewMode}|${shownCount}|${loadedCount}|${tasks.length}`,
+    onReachEnd: (scrolled) => {
+      if (scrolled) autoFetchesRef.current = 0;
+      const step = nextAutoLoadStep({
+        shown: shownCount,
+        loaded: loadedCount,
+        hasMore: hasMoreTasks,
+        fetchesWithoutScroll: autoFetchesRef.current,
+      });
+      if (step === "reveal") {
+        setKanbanLimit((n) => n + REVEAL_STEP);
+      } else if (step === "fetch") {
+        autoFetchesRef.current += 1;
+        fetchMoreTasks();
+      } else if (step === "pause") {
+        setAutoPaused(true);
+      }
+    },
+  });
 
   // Export (restrito: Jonathan, Maikol e Everton)
   const canExportTasks = useMemo(
@@ -1217,8 +1239,9 @@ export default function Tasks() {
 
   // Reset page when filters change
   useEffect(() => {
-    setCurrentPage(1);
-    setKanbanSearchLimit(200);
+    setKanbanLimit(REVEAL_STEP);
+    autoFetchesRef.current = 0;
+    setAutoPaused(false);
   }, [searchTerm, filterUser, filterActivityType, activeTab, filterDateStart, filterDateEnd, filterStage, filterLead, sortBy, sortDirection, viewMode]);
 
   // Count tasks per status - uses baseFilteredTasks for dynamic filtering
@@ -1336,6 +1359,53 @@ export default function Tasks() {
     return <LoadingScreen message="Carregando tarefas..." fullScreen={false} />;
   }
 
+  // Fim da lista/quadro: marcador que dispara o carregamento ao rolar e uma
+  // linha discreta com o que já está na tela.
+  const renderLoadFooter = () => (
+    <div className="relative">
+      <div ref={loadMoreRef} aria-hidden className="pointer-events-none absolute bottom-0 left-0 h-[600px] w-px" />
+      <div className="flex flex-col items-center gap-1 py-3 text-xs text-muted-foreground" aria-live="polite">
+        {fetchingMoreTasks && (
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Carregando mais tarefas...
+          </span>
+        )}
+        {autoPaused && hasMoreTasks && !fetchingMoreTasks && (
+          <button
+            type="button"
+            className="min-h-11 rounded-md px-3 font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+            onClick={() => { autoFetchesRef.current = 0; setAutoPaused(false); }}
+          >
+            Continuar buscando no histórico
+          </button>
+        )}
+        {serverSearch ? (
+          <span>
+            {tasksError
+              ? "Busca com erro — resultado não carregado."
+              : showingPreviousTasks
+              ? "Buscando em todo o histórico..."
+              : <>Busca em todo o histórico — exibindo {tasks.length} de {totalHistoryCount ?? tasks.length} tarefa(s) encontrada(s).</>}
+          </span>
+        ) : (
+          <>
+            {!isKanbanView && sortedTasks.length > 0 && (
+              <span>{sortedTasks.length} {sortedTasks.length === 1 ? "tarefa" : "tarefas"} nesta lista</span>
+            )}
+            {hasMoreTasks && (
+              <span>
+                {tasks.length}
+                {typeof totalHistoryCount === "number" ? ` de ${totalHistoryCount}` : ""} tarefas do histórico carregadas
+                {isHistoricalUserFilter ? " (auditoria histórica)" : ""} — as mais antigas aparecem ao rolar
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+
   // ===== Mobile (<1024px): lista derivada da mesma lógica da TaskTable =====
   const resolveTaskStatus = (task: Task) => {
     let taskStatus = customStatuses.find(s => s.id === task.custom_status_id);
@@ -1382,7 +1452,12 @@ export default function Tasks() {
     }
     return (
       <MobileListGroup className={cn("lg:hidden", isLoading && "opacity-60")} aria-label="Tarefas">
-        {tasks.map((task) => {
+        <VirtualRows
+          items={tasks}
+          getKey={(task) => task.id}
+          estimateSize={76}
+          spacer="li"
+          renderRow={(task, rowProps) => {
           const taskStatus = resolveTaskStatus(task);
           const isCompleted = taskStatus?.is_completed_status || task.completed_at !== null;
           const dueDateInfo = getDueDateInfo(task);
@@ -1391,7 +1466,7 @@ export default function Tasks() {
           const contactInfo = getContactInfoFromTask(task);
           const title = task.activity_type?.name || task.title;
           return (
-            <MobileListRow key={task.id}>
+            <MobileListRow key={task.id} {...rowProps}>
               <button
                 type="button"
                 role="checkbox"
@@ -1493,14 +1568,15 @@ export default function Tasks() {
               </DropdownMenu>
             </MobileListRow>
           );
-        })}
+          }}
+        />
       </MobileListGroup>
     );
   };
 
   const TaskTable = ({ tasks, isLoading }: { tasks: Task[]; isLoading?: boolean }) => (
+    !isLgViewport ? TaskMobileList({ tasks, isLoading }) : (
     <>
-    <TaskMobileList tasks={tasks} isLoading={isLoading} />
     <Card className="hidden lg:block shadow-card overflow-hidden">
       <ScrollArea className="w-full">
         <div className="min-w-max">
@@ -1617,7 +1693,13 @@ export default function Tasks() {
                   </TableCell>
                 </TableRow>
               ) : (
-                tasks.map((task) => {
+                <VirtualRows
+                  items={tasks}
+                  getKey={(task) => task.id}
+                  estimateSize={70}
+                  spacer="tr"
+                  colSpan={isInVendasSector ? 10 : 9}
+                  renderRow={(task, rowProps) => {
                   // Find the custom status for this task, with fallback for legacy completed tasks
                   let taskStatus = customStatuses.find(s => s.id === task.custom_status_id);
                   if (!taskStatus && task.completed_at) {
@@ -1636,6 +1718,7 @@ export default function Tasks() {
                   return (
                     <TableRow 
                       key={task.id} 
+                      {...rowProps}
                       className={cn(
                         "hover:bg-muted/30 cursor-pointer",
                         isCompleted && "opacity-60"
@@ -1937,7 +2020,8 @@ export default function Tasks() {
                       </TableCell>
                     </TableRow>
                   );
-                })
+                  }}
+                />
               )}
             </TableBody>
           </Table>
@@ -1945,6 +2029,7 @@ export default function Tasks() {
       </ScrollArea>
     </Card>
     </>
+    )
   );
 
   const renderTasksMobileHeader = () => {
@@ -2083,14 +2168,6 @@ export default function Tasks() {
                     <button key={d} type="button" role="radio" aria-checked={sortDirection === d} onClick={() => setSortDirection(d)} className={cn("h-10 rounded-lg text-sm font-medium", sortDirection === d ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>
                       {d === "asc" ? "Crescente" : "Decrescente"}
                     </button>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Tarefas por página</Label>
-                <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-label="Tarefas por página">
-                  {[20, 50, 100].map((n) => (
-                    <button key={n} type="button" role="radio" aria-checked={pageSize === n} onClick={() => { setPageSize(n); setCurrentPage(1); }} className={cn("h-10 rounded-lg text-sm font-medium", pageSize === n ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>{n}</button>
                   ))}
                 </div>
               </div>
@@ -2512,44 +2589,11 @@ export default function Tasks() {
             onDeleteTask={openDeleteDialog}
             onStatusChange={handleStatusChange}
             onAddTask={openNewTaskDialog}
+            columnLimit={kanbanLimit}
+            onLongestColumn={setLongestColumn}
           />
 
-          {/* Carregamento incremental do histórico também no Kanban (busca já varre todo o histórico) */}
-          {!serverSearch && (hasMoreTasks || (totalHistoryCount ?? 0) > tasks.length) && (
-            <div className="flex flex-col items-center gap-1 py-3">
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11 sm:min-h-9"
-                disabled={fetchingTasks}
-                onClick={() => setLoadedChunks((c) => c + 1)}
-              >
-                {fetchingTasks ? "Carregando..." : "Carregar mais tarefas"}
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Exibindo {tasks.length}
-                {typeof totalHistoryCount === "number" ? ` de ${totalHistoryCount}` : ""} tarefas do histórico
-                {isHistoricalUserFilter ? " (auditoria histórica)" : ""}
-              </span>
-            </div>
-          )}
-          {serverSearch && (
-            <div className="flex flex-col items-center gap-1 py-3">
-              {(totalHistoryCount ?? 0) > tasks.length && (
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  disabled={fetchingTasks}
-                  onClick={() => setKanbanSearchLimit((n) => n + 200)}
-                >
-                  {fetchingTasks ? "Carregando..." : "Carregar mais tarefas"}
-                </Button>
-              )}
-              <span className="text-xs text-muted-foreground" aria-live="polite">
-                Exibindo {tasks.length} de {totalHistoryCount ?? tasks.length} tarefa(s) encontrada(s) na busca.
-              </span>
-            </div>
-          )}
+          {renderLoadFooter()}
         </>
       ) : (
         <>
@@ -2601,41 +2645,17 @@ export default function Tasks() {
           </TabsList>
 
           <TabsContent value="all" className="mt-0 lg:mt-6">
-            <TaskTable tasks={paginatedTasks} isLoading={fetchingTasks} />
+            {TaskTable({ tasks: paginatedTasks, isLoading: fetchingTasks })}
           </TabsContent>
           {customStatuses.map((status) => (
             <TabsContent key={status.id} value={status.id} className="mt-0 lg:mt-6">
-              <TaskTable tasks={paginatedTasks} isLoading={fetchingTasks} />
+              {TaskTable({ tasks: paginatedTasks, isLoading: fetchingTasks })}
             </TabsContent>
           ))}
           <TabsContent value="__overdue__" className="mt-0 lg:mt-6">
-            <TaskTable tasks={paginatedTasks} isLoading={fetchingTasks} />
+            {TaskTable({ tasks: paginatedTasks, isLoading: fetchingTasks })}
           </TabsContent>
 
-          {/* Carregamento incremental do histórico (busca já varre todo o histórico) */}
-          {!serverSearch && (hasMoreTasks || (totalHistoryCount ?? 0) > tasks.length) && (
-            <div className="flex flex-col items-center gap-1 py-3">
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11 sm:min-h-9"
-                disabled={fetchingTasks}
-                onClick={() => setLoadedChunks((c) => c + 1)}
-              >
-                {fetchingTasks ? "Carregando..." : "Carregar mais tarefas"}
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Exibindo {tasks.length}
-                {typeof totalHistoryCount === "number" ? ` de ${totalHistoryCount}` : ""} tarefas do histórico
-                {isHistoricalUserFilter ? " (auditoria histórica)" : ""}
-              </span>
-            </div>
-          )}
-          {serverSearch && (
-            <div className="py-2 text-center text-xs text-muted-foreground">
-              {tasksError ? "Busca com erro — resultado não carregado." : <>Busca aplicada em todo o histórico — {(totalHistoryCount ?? tasks.length)} tarefa(s) encontrada(s).</>}
-            </div>
-          )}
 
 
 
@@ -2647,73 +2667,7 @@ export default function Tasks() {
             </div>
           )}
 
-          {/* Pagination Controls */}
-          {/* Com busca ativa, o total vem do servidor (totalHistoryCount),
-              já que `sortedTasks` só contém a página atual. */}
-          {(serverSearch ? (totalHistoryCount ?? 0) : sortedTasks.length) > pageSize && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <p className="text-sm text-muted-foreground">
-                  Mostrando {((safePage - 1) * pageSize) + 1}–{Math.min(safePage * pageSize, serverSearch ? (totalHistoryCount ?? sortedTasks.length) : sortedTasks.length)} de {serverSearch ? (totalHistoryCount ?? sortedTasks.length) : sortedTasks.length} tarefas
-                </p>
-                <select
-                  value={pageSize}
-                  onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                >
-                  <option value={20}>20</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  aria-label="Página anterior"
-                  disabled={safePage <= 1}
-                  className="h-11 w-11 sm:h-8 sm:w-8 p-0"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="px-2 text-xs tabular-nums text-muted-foreground sm:hidden">{safePage} / {totalPages}</span>
-                {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
-                  let page: number;
-                  if (totalPages <= 7) {
-                    page = i + 1;
-                  } else if (safePage <= 4) {
-                    page = i + 1;
-                  } else if (safePage >= totalPages - 3) {
-                    page = totalPages - 6 + i;
-                  } else {
-                    page = safePage - 3 + i;
-                  }
-                  return (
-                    <Button
-                      key={page}
-                      variant={safePage === page ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setCurrentPage(page)}
-                      className="hidden h-8 w-8 p-0 text-xs sm:inline-flex"
-                    >
-                      {page}
-                    </Button>
-                  );
-                })}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  aria-label="Próxima página"
-                  disabled={safePage >= totalPages}
-                  className="h-11 w-11 sm:h-8 sm:w-8 p-0"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
+          {renderLoadFooter()}
         </Tabs>
         </>
       )}

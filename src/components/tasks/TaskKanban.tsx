@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { parseLocalDate } from "@/lib/dateUtils";
 import {
@@ -92,6 +92,10 @@ interface TaskKanbanProps {
   onDeleteTask: (task: Task) => void;
   onStatusChange: (taskId: string, newStatus: string) => Promise<void>;
   onAddTask: (status: string) => void;
+  /** Quantos cartões cada coluna mostra; o restante aparece ao rolar. */
+  columnLimit?: number;
+  /** Informa o tamanho da maior coluna (base da rolagem contínua). */
+  onLongestColumn?: (size: number) => void;
 }
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -282,10 +286,13 @@ interface KanbanColumnProps {
   onDeleteTask: (task: Task) => void;
   onAddTask: (status: string) => void;
   allStatuses: CustomTaskStatus[];
+  limit?: number;
 }
 
-function KanbanColumn({ status, tasks, onEditTask, onDeleteTask, onAddTask, allStatuses }: KanbanColumnProps) {
+function KanbanColumn({ status, tasks: allTasks, onEditTask, onDeleteTask, onAddTask, allStatuses, limit }: KanbanColumnProps) {
   const Icon = getIconComponent(status.icon);
+  // O contador mostra a coluna inteira; só os cartões visíveis são desenhados.
+  const tasks = limit && allTasks.length > limit ? allTasks.slice(0, limit) : allTasks;
 
   return (
     <Card 
@@ -300,7 +307,7 @@ function KanbanColumn({ status, tasks, onEditTask, onDeleteTask, onAddTask, allS
           </div>
           <div className="flex items-center gap-1">
             <Badge variant="outline" className="text-xs font-normal">
-              {tasks.length}
+              {allTasks.length}
             </Badge>
             <Button
               variant="ghost"
@@ -330,6 +337,11 @@ function KanbanColumn({ status, tasks, onEditTask, onDeleteTask, onAddTask, allS
                 Nenhuma tarefa
               </div>
             )}
+            {allTasks.length > tasks.length && (
+              <p className="pt-1 text-center text-[11px] text-muted-foreground">
+                Mais {allTasks.length - tasks.length} ao rolar
+              </p>
+            )}
           </div>
         </SortableContext>
       </CardContent>
@@ -349,7 +361,7 @@ function normalizeStatus(status: string): string {
   return mapping[status] || status.toLowerCase();
 }
 
-export function TaskKanban({ tasks, onEditTask, onDeleteTask, onStatusChange, onAddTask }: TaskKanbanProps) {
+export function TaskKanban({ tasks, onEditTask, onDeleteTask, onStatusChange, onAddTask, columnLimit, onLongestColumn }: TaskKanbanProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const { statuses } = useTaskStatuses();
 
@@ -385,6 +397,14 @@ export function TaskKanban({ tasks, onEditTask, onDeleteTask, onStatusChange, on
 
     return result;
   }, [tasks, statuses]);
+
+  const longestColumn = useMemo(
+    () => Object.values(tasksByStatus).reduce((max, list) => Math.max(max, list.length), 0),
+    [tasksByStatus]
+  );
+  useEffect(() => {
+    onLongestColumn?.(longestColumn);
+  }, [longestColumn, onLongestColumn]);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     const task = tasks.find((t) => t.id === event.active.id);
@@ -448,6 +468,7 @@ export function TaskKanban({ tasks, onEditTask, onDeleteTask, onStatusChange, on
             key={status.id}
             status={status}
             tasks={tasksByStatus[status.id] || []}
+            limit={columnLimit}
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}
             onAddTask={onAddTask}

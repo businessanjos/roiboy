@@ -20,9 +20,12 @@ export function MobileListGroup({ className, ...props }: React.HTMLAttributes<HT
   );
 }
 
-export function MobileListRow({ className, ...props }: React.LiHTMLAttributes<HTMLLIElement>) {
-  return <li className={cn("relative flex min-h-[76px] items-center", className)} {...props} />;
-}
+export const MobileListRow = React.forwardRef<HTMLLIElement, React.LiHTMLAttributes<HTMLLIElement>>(
+  ({ className, ...props }, ref) => (
+    <li ref={ref} className={cn("relative flex min-h-[76px] items-center", className)} {...props} />
+  ),
+);
+MobileListRow.displayName = "MobileListRow";
 
 /** Barra de ação 44px usada no topo de listas mobile. */
 export function MobileIconButtonClass(active = false) {
