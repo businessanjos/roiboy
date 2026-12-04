@@ -112,6 +112,9 @@ import { format, differenceInDays } from "date-fns";
 import {
   buildSearchTasksRpcParams,
   buildSearchTasksCountsParams,
+  buildCompletedTasksCountParams,
+  completedTasksFilter,
+  countCompletedTasksByDate,
   fetchSearchTasksPage,
   fetchAllSearchTaskIds,
   exportTaskIds,
@@ -576,9 +579,17 @@ export default function Tasks() {
     queryKey: ["internal-tasks-search-counts", currentUser?.account_id, currentSector?.id, serverSearch, filterUser,
       filterActivityType, filterStage, filterLead, filterDateStart, filterDateEnd, statusesKey],
     enabled: !!serverSearch && !!currentUser?.account_id && !statusesLoading,
-    queryFn: async () => {
+    queryFn: async (): Promise<Record<string, number>> => {
       const ids = await loadSectorActivityTypeIds();
-      return fetchSearchTasksCounts(tasksRpc, buildSearchTasksCountsParams(buildFilterInput(ids, serverSearch)));
+      const input = buildFilterInput(ids, serverSearch);
+      const completedIds = input.statuses.filter((status) => status.is_completed_status).map((status) => status.id);
+      const [counts, completed] = await Promise.all([
+        fetchSearchTasksCounts(tasksRpc, buildSearchTasksCountsParams(input)),
+        (supabase.rpc as any)("tasks_filtered", buildCompletedTasksCountParams(input), { count: "exact" })
+          .select("id").or(completedTasksFilter(completedIds)).limit(0),
+      ]);
+      if (completed.error) throw completed.error;
+      return { ...counts, done: completed.count ?? 0 };
     },
     staleTime: 30000,
   });
@@ -715,6 +726,7 @@ export default function Tasks() {
         () => {
           queryClient.invalidateQueries({ queryKey: ["internal-tasks"] });
           queryClient.invalidateQueries({ queryKey: ["internal-tasks-account-kpis"] });
+          queryClient.invalidateQueries({ queryKey: ["internal-tasks-search-counts"] });
         }
       )
       .subscribe();
@@ -727,6 +739,7 @@ export default function Tasks() {
   const invalidateTasks = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["internal-tasks"] });
     queryClient.invalidateQueries({ queryKey: ["internal-tasks-account-kpis"] });
+    queryClient.invalidateQueries({ queryKey: ["internal-tasks-search-counts"] });
   }, [queryClient]);
 
   const handleToggleComplete = useCallback(async (task: Task) => {
@@ -1027,32 +1040,6 @@ export default function Tasks() {
     return matchesSearch && matchesUser && matchesActivityType && matchesSector && matchesDateRange && matchesStage && matchesLead;
   }), [serverSearch, tasks, searchTerm, matchesTaskSearch, filterUser, filterActivityType, currentUser?.id, currentSector?.id, filterDateStart, filterDateEnd, filterStage, filterLead, isHistoricalUserFilter]);
 
-  // Same filters as baseFilteredTasks but WITHOUT the due_date range filter.
-  // Used for the "Concluídas" stat card which filters by completed_at instead.
-  const baseFilteredTasksIgnoringDate = useMemo(() => tasks.filter((task) => {
-    const matchesSearch = matchesTaskSearch(task);
-    const matchesUser = filterUser === "all" ||
-      (filterUser === "mine" ? (task.assigned_to === currentUser?.id) : (task.assigned_to === filterUser));
-    const matchesActivityType = filterActivityType === "all" ||
-      task.activity_type?.id === filterActivityType;
-    const activitySectorId = task.activity_type?.sector_id;
-    let matchesSector = true;
-    if (isHistoricalUserFilter) {
-      matchesSector = true;
-    } else if (currentSector?.id === "vendas") {
-      if (activitySectorId && activitySectorId !== "vendas") matchesSector = false;
-      else matchesSector = activitySectorId === "vendas" || ((!!task.deal_id || !!task.lead_id) && !activitySectorId);
-    } else if (currentSector?.id === "operacoes") {
-      if (activitySectorId && activitySectorId !== "operacoes") matchesSector = false;
-      else matchesSector = activitySectorId === "operacoes" || (!!task.client_id && !task.deal_id && !activitySectorId);
-    } else if (currentSector?.id) {
-      matchesSector = activitySectorId === currentSector.id;
-    }
-    const matchesStage = filterStage === "all" || task.deals?.stage?.id === filterStage;
-    const matchesLead = filterLead === "all" || negotiationKey(task) === filterLead;
-    return matchesSearch && matchesUser && matchesActivityType && matchesSector && matchesStage && matchesLead;
-  }), [tasks, searchTerm, matchesTaskSearch, filterUser, filterActivityType, currentUser?.id, currentSector?.id, filterStage, filterLead, isHistoricalUserFilter]);
-
   // Opções de negociação disponíveis a partir das tarefas carregadas
   const leadOptions = useMemo(() => {
     const map = new Map<string, { key: string; label: string; sublabel: string | null; count: number }>();
@@ -1329,7 +1316,6 @@ export default function Tasks() {
   const { pendingCount, overdueCount, inProgressCount, doneCount } = useMemo(() => {
     const pendingStatus = customStatuses.find(s => s.name.toLowerCase().includes('pendente'));
     const inProgressStatus = customStatuses.find(s => s.name.toLowerCase().includes('andamento'));
-    const doneStatus = customStatuses.find(s => s.is_completed_status || s.name.toLowerCase().includes('conclu'));
     
     // Espelha a lógica das abas: tarefa com completed_at nunca conta como pendente/em andamento
     const pendingCount = baseFilteredTasks.filter(t =>
@@ -1343,20 +1329,10 @@ export default function Tasks() {
       !t.completed_at && t.custom_status_id === inProgressStatus?.id
     ).length;
 
-    // Concluídas: filtra por completed_at dentro do range (não por due_date),
-    // para representar "o que foi entregue no período".
+    // Concluídas usam a Data da tarefa; completed_at apenas identifica a conclusão.
     const completedStatusIdsForDone = customStatuses.filter(s => s.is_completed_status).map(s => s.id);
     const hasDateFilter = filterDateStart !== "" || filterDateEnd !== "";
-    const doneCount = baseFilteredTasksIgnoringDate.filter(t => {
-      const isDone = t.completed_at !== null || completedStatusIdsForDone.includes(t.custom_status_id || '');
-      if (!isDone) return false;
-      if (!hasDateFilter) return true;
-      if (!t.completed_at) return false;
-      const completedDay = t.completed_at.slice(0, 10);
-      if (filterDateStart && completedDay < filterDateStart) return false;
-      if (filterDateEnd && completedDay > filterDateEnd) return false;
-      return true;
-    }).length;
+    const doneCount = countCompletedTasksByDate(baseFilteredTasks, completedStatusIdsForDone, filterDateStart, filterDateEnd);
 
     // Overdue: tasks past due_date that are not completed
     const completedStatusIds = customStatuses.filter(s => s.is_completed_status).map(s => s.id);
@@ -1399,7 +1375,6 @@ export default function Tasks() {
     return { pendingCount, overdueCount, inProgressCount, doneCount };
   }, [
     baseFilteredTasks,
-    baseFilteredTasksIgnoringDate,
     customStatuses,
     filterDateStart,
     filterDateEnd,
@@ -2222,7 +2197,7 @@ export default function Tasks() {
                 <p className={cn("text-xl font-semibold tabular-nums", k.cls)}>{k.value}</p>
               </div>
             ))}
-            <p className="col-span-3 text-[11px] text-muted-foreground">Concluídas contam pela data de conclusão no período; as demais, pelo prazo.</p>
+            <p className="col-span-3 text-[11px] text-muted-foreground">Os indicadores consideram a data informada na tarefa.</p>
           </div>
         )}
 

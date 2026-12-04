@@ -473,3 +473,7 @@
 ## Seleção de várias tarefas (Tarefas de Vendas)
 - [x] Botão Selecionar na lista, barra com Concluir, Status, Prioridade, Prazo, Responsável e Excluir (com aviso das concluídas); 6 testes passaram e seleção/confirmações conferidas na tela, sempre canceladas.
 - [ ] Aplicar de verdade uma ação em grupo: não executado para não alterar nem excluir tarefas reais.
+
+## Totais de tarefas pela Data cadastrada
+- [x] Indicador Concluídas usa a Data da tarefa, inclusive durante busca; histórico de conclusão e permissões preservados.
+- [x] 27 testes passaram; sessão autenticada confirmou 4 concluídas em 04/12 com e sem busca, sem alterar tarefas reais; compilação OK, não publicado.

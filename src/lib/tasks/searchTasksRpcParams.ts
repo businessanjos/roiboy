@@ -99,6 +99,32 @@ export function buildSearchTasksCountsParams(i: TaskFilterInput) {
   };
 }
 
+/** Exact read-only count over the same date-filtered source as the search list. */
+export function buildCompletedTasksCountParams(i: TaskFilterInput) {
+  const { p_today, p_default_status_id, p_completed_status_ids, ...params } = baseParams(i);
+  return { ...params, p_ignore_date: false };
+}
+
+export function completedTasksFilter(statusIds: string[]) {
+  return statusIds.length
+    ? `completed_at.not.is.null,custom_status_id.in.(${statusIds.join(",")})`
+    : "completed_at.not.is.null";
+}
+
+export function countCompletedTasksByDate(
+  tasks: { due_date: string | null; completed_at: string | null; custom_status_id: string | null }[],
+  completedStatusIds: string[],
+  dateStart = "",
+  dateEnd = "",
+) {
+  return tasks.filter((task) => {
+    if (task.completed_at === null && !completedStatusIds.includes(task.custom_status_id || "")) return false;
+    if (!dateStart && !dateEnd) return true;
+    if (!task.due_date) return false;
+    return (!dateStart || task.due_date >= dateStart) && (!dateEnd || task.due_date <= dateEnd);
+  }).length;
+}
+
 type RpcFn = (
   fn: string,
   params: Record<string, unknown>

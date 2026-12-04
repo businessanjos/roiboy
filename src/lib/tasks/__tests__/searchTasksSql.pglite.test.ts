@@ -14,6 +14,8 @@ import {
   fetchSearchTasksPage,
   fetchAllSearchTaskIds,
   fetchSearchTasksCounts,
+  buildCompletedTasksCountParams,
+  countCompletedTasksByDate,
   type TaskFilterInput,
 } from "../searchTasksRpcParams";
 
@@ -179,6 +181,15 @@ describe("busca literal nos campos", () => {
 });
 
 describe("search_tasks_counts — mesmas regras das abas e indicadores", () => {
+  it("a fonte do indicador durante a busca usa due_date, não o dia do clique", async () => {
+    const read = async (dateStart: string, dateEnd: string) => {
+      const result = await rpc("tasks_filtered", buildCompletedTasksCountParams(filters({ dateStart, dateEnd })));
+      expect(result.error).toBeNull();
+      return countCompletedTasksByDate(result.data as { due_date: string | null; completed_at: string | null; custom_status_id: string | null }[], [ST_DONE]);
+    };
+    expect(await read("2026-09-01", "2026-09-01")).toBe(44);
+    expect(await read("2026-09-15", "2026-09-30")).toBe(0);
+  });
   it("contagens por aba, atrasadas e concluídas por completed_at no intervalo", async () => {
     const c = await fetchSearchTasksCounts(rpc, buildSearchTasksCountsParams(filters()));
     expect(c[ST_PEND]).toBe(1);
