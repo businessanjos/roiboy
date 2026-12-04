@@ -160,7 +160,7 @@ Deno.serve(async req => {
         if (sub && (!product || matchesPayProduct(sub, product))) subscriptions.set(sub.id, sub);
         else {
           const r = record(raw);
-          const name = [r.produto_nome, record(r.produto).nome].find(v => typeof v === "string" && v.trim());
+          const name = [r.produto_nome, record(r.produto).nome, r.descricao].find(v => typeof v === "string" && v.trim());
           skip("charge", typeof name === "string" ? name.trim().slice(0, 120) : "Cobrança avulsa", typeof r.status === "string" ? r.status.slice(0, 40) : "Não informado");
         }
       }

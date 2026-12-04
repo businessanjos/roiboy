@@ -29,6 +29,18 @@ describe("Assinaturas RykaPay", () => {
     expect(normalizeAnnualSale({ ...sale, descricao: "Consulta TESTE QA" })).toBeNull();
     expect(matchesPayProduct(s!, { id: "other", name: "Outro produto" })).toBe(false);
   });
+  it("venda à vista do Programa de Aceleração entra como plano anual do CR; entrada e ciclo avulso não", () => {
+    const sale = { id: "qa-sale-3", descricao: "Programa de Aceleração - Clínica Ryka (Á vista)", status: "paga", parcelas: [{ id: "qa-p1", parcela: 1, situacao: "pago", status: "recebido", valor_centavos: 250000, pago_em: "2026-11-14" }] };
+    const s = normalizeAnnualSale(sale);
+    expect(s?.period).toBe("anual");
+    expect(s && matchesPayProduct(s, { id: CR_PRODUCT_ID, name: "CR l Programa de Aceleração" })).toBe(true);
+    expect(payMetrics([s!], false)).toEqual({ paidCents: 250000, upcoming: 0 });
+    expect(normalizeAnnualSale({ ...sale, descricao: "Programa de Aceleração - Clínica Ryka - Pagamento a Vista" })).not.toBeNull();
+    expect(normalizeAnnualSale({ ...sale, descricao: "Programa Clínica Ryka (Entrada)" })).toBeNull();
+    expect(normalizeAnnualSale({ ...sale, descricao: "[MENSAL] Programa Clinica Ryka 10x" })).toBeNull();
+    expect(normalizeAnnualSale({ ...sale, descricao: "Ryka zApp" })).toBeNull();
+    expect(normalizeAnnualSale({ ...sale, status: "cancelada" })).toBeNull();
+  });
   it("mensal apresenta Ciclo 1 e Ciclo 2", () => { expect(payCycleLabel("mensal", 1)).toBe("Ciclo 1"); expect(payCycleLabel("mensal", 2)).toBe("Ciclo 2"); });
   it("anual apresenta 1/12 e 2/12", () => { expect(payCycleLabel("anual", 1)).toBe("1/12"); expect(payCycleLabel("annual", 2)).toBe("2/12"); });
   it("recebido soma só faturas pagas, em centavos", () => { expect(payMetrics([normalizePaySubscription(raw)], false).paidCents).toBe(29900); });

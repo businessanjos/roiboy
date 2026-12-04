@@ -1,6 +1,6 @@
 // Read-model of the whole Clínica Ryka portfolio in RykaPay (dashboard "Assinaturas" in Vendas).
 // Pure: shared by the edge function and by the ROY presentation/tests.
-import { CR_PAY_PRODUCTS, CR_STRIPE_LEGACY_CYCLE_CENTS, activePaySubscription, isClinicaRykaSale, normalizeProduct, normalizeStripeLegacy, record } from "./rykaPay.ts";
+import { CR_PAY_PRODUCTS, CR_STRIPE_LEGACY_CYCLE_CENTS, activePaySubscription, isAnnualProgramSale, isClinicaRykaSale, normalizeStripeLegacy, record } from "./rykaPay.ts";
 
 export type PortfolioInvoice = {
   id: string;
@@ -90,7 +90,7 @@ function saleContract(raw: unknown, paidWord?: string): PortfolioContract | null
   const invoices = invoicesOf(r.parcelas, paidWord);
   if (!id || !name || !invoices || !isClinicaRykaSale(name)) return null;
   const status = text(r.status, 40) || "Não informado";
-  const oneOff = /entrada|ciclo|mensal/.test(normalizeProduct(name));
+  const oneOff = !isAnnualProgramSale(name);
   const paidDays = invoices.map(f => f.paidAt).filter((v): v is string => Boolean(v)).sort();
   return {
     id,
