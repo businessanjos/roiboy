@@ -68,6 +68,8 @@ export interface PortfolioActiveClinic {
   /** Início do contrato vigente mais antigo. */
   since: string | null;
   mrrCents: number;
+  /** Parte da receita mensal que vem de contrato anual (o resto é assinatura mensal). */
+  annualMrrCents: number;
   receivedCents: number;
   overdue: boolean;
 }
@@ -171,6 +173,7 @@ export function portfolioMetrics(portfolio: PayPortfolio, today: string, period:
       kind: running.some(c => c.kind === "anual") ? "Anual" as const : "Mensal" as const,
       since: running.map(startDay).filter((v): v is string => Boolean(v)).sort()[0] ?? null,
       mrrCents: clinicMrr(clinic, today),
+      annualMrrCents: running.filter(c => c.kind === "anual").reduce((sum, c) => sum + contractMrr(c), 0),
       receivedCents: paidCents(clinic),
       overdue: running.some(c => isOverdue(c, today)),
     };

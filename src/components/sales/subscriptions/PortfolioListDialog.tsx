@@ -1,43 +1,38 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, Search, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Search, X, XCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { formatBRL, type PortfolioActiveClinic } from "@/lib/sales/payPortfolio";
+import { formatBRL } from "@/lib/sales/payPortfolio";
+import type { PortfolioListView } from "@/lib/sales/portfolioLists";
+import { cn } from "@/lib/utils";
 
-const dayBR = (day: string | null) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : null);
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 };
 
-/**
- * Quem são as clínicas contadas em "Clínicas Ativas" ou, com `overdueOnly`, as contadas em "Em atraso";
- * cada linha abre o negócio no card lateral.
- */
-export function ActiveClinicsDialog({ open, onOpenChange, clinics: allClinics, onOpenDeal, overdueOnly }: {
-  open: boolean; onOpenChange: (open: boolean) => void; clinics: PortfolioActiveClinic[]; onOpenDeal: (dealId: string) => void;
-  overdueOnly?: boolean;
+/** Quem são as clínicas por trás do número clicado no painel; cada linha abre o negócio no card lateral. */
+export function PortfolioListDialog({ open, onOpenChange, view, onOpenDeal }: {
+  open: boolean; onOpenChange: (open: boolean) => void; view: PortfolioListView; onOpenDeal: (dealId: string) => void;
 }) {
   const [search, setSearch] = useState("");
-  const clinics = useMemo(() => overdueOnly ? allClinics.filter(c => c.overdue) : allClinics, [allClinics, overdueOnly]);
-  const HeaderIcon = overdueOnly ? AlertTriangle : CheckCircle2;
+  const clinics = view.rows;
+  const loss = view.tone === "loss";
+  const HeaderIcon = loss ? XCircle : view.tone === "risk" ? AlertTriangle : CheckCircle2;
   const shown = useMemo(() => {
     const q = plain(search.trim());
-    return q ? clinics.filter(c => plain(`${c.clinic} ${c.seller ?? ""}`).includes(q)) : clinics;
+    return q ? clinics.filter(c => plain(`${c.clinic} ${c.detail}`).includes(q)) : clinics;
   }, [clinics, search]);
-  const totalMrr = clinics.reduce((s, c) => s + c.mrrCents, 0);
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) setSearch(""); onOpenChange(o); }}>
-      <DialogContent className="flex max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-xl flex-col gap-3 p-4 sm:p-5" data-testid={overdueOnly ? "overdue-clinics-dialog" : "active-clinics-dialog"}>
+      <DialogContent className="flex max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-xl flex-col gap-3 p-4 sm:p-5" data-testid={`portfolio-list-${view.id}`}>
         <DialogHeader className="flex-row items-center gap-3 space-y-0 rounded-lg bg-muted/50 p-3 pr-10 text-left">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary"><HeaderIcon className="h-5 w-5" strokeWidth={1.5} /></span>
           <div className="min-w-0">
-            <DialogTitle className="text-base">{overdueOnly ? "Clínicas em atraso" : "Clínicas ativas"}</DialogTitle>
-            <DialogDescription className="text-xs">
-              {clinics.length} {clinics.length === 1 ? "clínica" : "clínicas"} · {formatBRL(totalMrr)} {overdueOnly ? "de receita mensal em risco" : "de receita mensal"}
-            </DialogDescription>
+            <DialogTitle className="text-base">{view.title}</DialogTitle>
+            <DialogDescription className="text-xs">{view.summary}</DialogDescription>
           </div>
         </DialogHeader>
 
@@ -76,14 +71,12 @@ export function ActiveClinicsDialog({ open, onOpenChange, clinics: allClinics, o
                     <span className="min-w-0">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-semibold">{c.clinic}</span>
-                        {c.overdue && !overdueOnly && <Badge variant="outline" className="shrink-0 border-destructive/40 px-1.5 py-0 text-[10px] font-normal text-destructive">Em atraso</Badge>}
+                        {c.overdue && view.id !== "overdue" && <Badge variant="outline" className="shrink-0 border-destructive/40 px-1.5 py-0 text-[10px] font-normal text-destructive">Em atraso</Badge>}
                       </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {[c.kind, dayBR(c.since) ? `desde ${dayBR(c.since)}` : null, c.seller || "Sem vendedor"].filter(Boolean).join(" · ")}
-                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">{c.detail}</span>
                     </span>
                     <span className="text-right">
-                      <span className="block text-sm font-semibold tabular-nums">{formatBRL(c.mrrCents)}<span className="text-xs font-normal text-muted-foreground">/mês</span></span>
+                      <span className={cn("block text-sm font-semibold tabular-nums", loss && "text-destructive")}>{loss ? "−" : ""}{formatBRL(c.mrrCents)}<span className="text-xs font-normal text-muted-foreground">/mês</span></span>
                       <span className="block text-xs text-muted-foreground">{formatBRL(c.receivedCents)} recebidos</span>
                     </span>
                     <ChevronRight className="h-4 w-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" strokeWidth={1.5} />

@@ -7,7 +7,8 @@ import { PERIOD_LABELS, formatBRL, formatPercent, monthLabel, monthLongLabel, pa
 import { ChartCard, IndicatorCard, MiniTable, SectionHeader } from "@/components/sales/subscriptions/PortfolioParts";
 import { PortfolioUnmatched } from "@/components/sales/subscriptions/PortfolioUnmatched";
 import { CommissionTab } from "@/components/sales/subscriptions/commission/CommissionTab";
-import { ActiveClinicsDialog } from "@/components/sales/subscriptions/ActiveClinicsDialog";
+import { PortfolioListDialog } from "@/components/sales/subscriptions/PortfolioListDialog";
+import { portfolioListView, type PortfolioListKey } from "@/lib/sales/portfolioLists";
 import { DealSheetById } from "@/components/sales/DealSheetById";
 import { PayLinkRequestsPanel } from "@/pages/PayLinkRequests";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -27,8 +28,10 @@ export default function SalesSubscriptions() {
   const setTab = (value: string) => setParams(prev => { const next = new URLSearchParams(prev); if (value === "pagamentos" || value === "comissoes") next.set("aba", value); else next.delete("aba"); if (value !== "comissoes") ["mes", "vendedor", "tipo", "forma", "situacao"].forEach(k => next.delete(k)); return next; }, { replace: true });
   const [periodKey, setPeriodKey] = useState<PeriodKey>("12m");
   const [openDealId, setOpenDealId] = useState<string | null>(null);
-  const [activeOpen, setActiveOpen] = useState(false);
-  const [overdueOpen, setOverdueOpen] = useState(false);
+  // Lista aberta pelo clique em um número; a chave fica guardada ao fechar para a janela sair sem trocar de conteúdo.
+  const [listKey, setListKey] = useState<PortfolioListKey>({ type: "active" });
+  const [listOpen, setListOpen] = useState(false);
+  const openList = (key: PortfolioListKey) => { setListKey(key); setListOpen(true); };
   const [pointer, setPointer] = useState(false);
   // Modo TV: desenhado para 1920x1080 e ajustado sozinho ao tamanho real da tela; ?zoom=75 aplica por cima.
   const [fit, setFit] = useState(1);
@@ -47,6 +50,7 @@ export default function SalesSubscriptions() {
     () => (query.data ? portfolioMetrics(query.data, today, periodFor(periodKey, today)) : null),
     [query.data, today, periodKey],
   );
+  const listView = useMemo(() => (metrics ? portfolioListView(metrics, listKey) : null), [metrics, listKey]);
   const setTv = (on: boolean) => setParams(prev => { const next = new URLSearchParams(prev); if (on) next.set("tv", "1"); else next.delete("tv"); return next; }, { replace: true });
   useEffect(() => {
     if (!tv) return;
@@ -203,21 +207,26 @@ export default function SalesSubscriptions() {
         <>
           {notices}
           <div className="grid gap-4 md:grid-cols-2">
-            <IndicatorCard label="MRR Consolidado" value={formatBRL(metrics.mrrCents)} description="Anual + mensal, receita recorrente mensal total" icon={Repeat} />
+            <IndicatorCard label="MRR Consolidado" value={formatBRL(metrics.mrrCents)} description="Anual + mensal, receita recorrente mensal total" icon={Repeat}
+              onClick={metrics.activeClinics > 0 ? () => openList({ type: "active" }) : undefined} actionLabel="Ver quem são" />
             <IndicatorCard label="Clínicas Ativas" value={metrics.activeClinics} icon={CheckCircle2}
-              onClick={metrics.activeClinics > 0 ? () => setActiveOpen(true) : undefined} actionLabel="Ver quem são" />
+              onClick={metrics.activeClinics > 0 ? () => openList({ type: "active" }) : undefined} actionLabel="Ver quem são" />
           </div>
 
           <SectionHeader icon={Package} title="Contratos anuais" />
           <div className="grid gap-4 md:grid-cols-2">
-            <IndicatorCard label="MRR" value={formatBRL(metrics.annual.mrrCents)} description="Receita recorrente mensal (ARR ÷ 12)" icon={Repeat} />
-            <IndicatorCard label="ARR" value={formatBRL(metrics.annual.arrCents)} description="Valor anual do contrato" icon={TrendingUp} />
+            <IndicatorCard label="MRR" value={formatBRL(metrics.annual.mrrCents)} description="Receita recorrente mensal (ARR ÷ 12)" icon={Repeat}
+              onClick={metrics.annual.mrrCents > 0 ? () => openList({ type: "annual" }) : undefined} actionLabel="Ver quem são" />
+            <IndicatorCard label="ARR" value={formatBRL(metrics.annual.arrCents)} description="Valor anual do contrato" icon={TrendingUp}
+              onClick={metrics.annual.mrrCents > 0 ? () => openList({ type: "annual" }) : undefined} actionLabel="Ver quem são" />
           </div>
 
           <SectionHeader icon={CalendarDays} title="Assinaturas mensais" />
           <div className="grid gap-4 md:grid-cols-2">
-            <IndicatorCard label="MRR" value={formatBRL(metrics.monthly.mrrCents)} description="Receita recorrente mensal (ARR ÷ 12)" icon={Repeat} />
-            <IndicatorCard label="ARR" value={formatBRL(metrics.monthly.arrCents)} description="Valor anual do contrato" icon={TrendingUp} />
+            <IndicatorCard label="MRR" value={formatBRL(metrics.monthly.mrrCents)} description="Receita recorrente mensal (ARR ÷ 12)" icon={Repeat}
+              onClick={metrics.monthly.mrrCents > 0 ? () => openList({ type: "monthly" }) : undefined} actionLabel="Ver quem são" />
+            <IndicatorCard label="ARR" value={formatBRL(metrics.monthly.arrCents)} description="Valor anual do contrato" icon={TrendingUp}
+              onClick={metrics.monthly.mrrCents > 0 ? () => openList({ type: "monthly" }) : undefined} actionLabel="Ver quem são" />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -236,16 +245,25 @@ export default function SalesSubscriptions() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <ChartCard title="Ranking de membros" subtitle="Top 8 por receita gerada no período, com as clínicas ativas de cada um"
-              chart={<RankingBars data={metrics.ranking} />}
+              chart={<RankingBars data={metrics.ranking} onOpenSeller={seller => openList({ type: "seller", seller })} />}
               table={<MiniTable head={["Membro", "Receita", "Clínicas ativas"]} rows={metrics.ranking.map(r => [r.seller, formatBRL(r.receivedCents), r.activeClinics])} />} />
             <ChartCard title="Saúde da carteira" subtitle="Adimplência da carteira ativa"
               chart={
                 <div className="flex flex-wrap items-center gap-6">
                   <HealthDonut rate={metrics.health.rate} />
                   <dl className="min-w-0 flex-1 space-y-3 text-sm">
-                    <div><dt className="text-xs text-muted-foreground">Clínicas adimplentes</dt><dd className="text-xl font-bold tabular-nums">{metrics.health.upToDate} de {metrics.health.activeClinics}</dd></div>
+                    {metrics.health.upToDate > 0 ? (
+                      <button type="button" onClick={() => openList({ type: "upToDate" })} aria-label="Ver quem está adimplente"
+                        className="-mx-2 block rounded-md px-2 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <span className="block text-xs text-muted-foreground">Clínicas adimplentes</span>
+                        <span className="block text-xl font-bold tabular-nums">{metrics.health.upToDate} de {metrics.health.activeClinics}</span>
+                        <span className="block text-xs font-medium text-primary">Ver quem são</span>
+                      </button>
+                    ) : (
+                      <div><dt className="text-xs text-muted-foreground">Clínicas adimplentes</dt><dd className="text-xl font-bold tabular-nums">{metrics.health.upToDate} de {metrics.health.activeClinics}</dd></div>
+                    )}
                     {metrics.cancellations.atRisk > 0 ? (
-                      <button type="button" onClick={() => setOverdueOpen(true)} aria-label="Ver quem está em atraso"
+                      <button type="button" onClick={() => openList({ type: "overdue" })} aria-label="Ver quem está em atraso"
                         className="-mx-2 block rounded-md px-2 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         <span className="block text-xs text-muted-foreground">Em atraso</span>
                         <span className="block text-xl font-bold tabular-nums">{metrics.cancellations.atRisk}</span>
@@ -261,11 +279,14 @@ export default function SalesSubscriptions() {
 
           <SectionHeader icon={XCircle} title="Cancelamentos" />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <IndicatorCard label="Cancelamentos no período" value={metrics.cancellations.inPeriod} description={`${metrics.cancellations.total} no histórico`} icon={XCircle} />
-            <IndicatorCard label="MRR perdido" tone={metrics.cancellations.lostMrrCents > 0 ? "loss" : undefined} value={formatBRL(metrics.cancellations.lostMrrCents)} description={`${formatBRL(metrics.cancellations.lostMrrCents * 12)} por ano`} icon={TrendingUp} />
-            <IndicatorCard label="Churn do período" value={formatPercent(metrics.cancellations.churn)} description={`Retenção de ${formatPercent(metrics.cancellations.retention)}`} icon={Repeat} />
+            <IndicatorCard label="Cancelamentos no período" value={metrics.cancellations.inPeriod} description={`${metrics.cancellations.total} no histórico`} icon={XCircle}
+              onClick={metrics.cancellations.inPeriod > 0 ? () => openList({ type: "cancelled" }) : undefined} actionLabel="Ver quem são" />
+            <IndicatorCard label="MRR perdido" tone={metrics.cancellations.lostMrrCents > 0 ? "loss" : undefined} value={formatBRL(metrics.cancellations.lostMrrCents)} description={`${formatBRL(metrics.cancellations.lostMrrCents * 12)} por ano`} icon={TrendingUp}
+              onClick={metrics.cancellations.inPeriod > 0 ? () => openList({ type: "cancelled" }) : undefined} actionLabel="Ver quem são" />
+            <IndicatorCard label="Churn do período" value={formatPercent(metrics.cancellations.churn)} description={`Retenção de ${formatPercent(metrics.cancellations.retention)}`} icon={Repeat}
+              onClick={metrics.cancellations.inPeriod > 0 ? () => openList({ type: "cancelled" }) : undefined} actionLabel="Ver quem são" />
             <IndicatorCard label="Em risco (atraso)" value={metrics.cancellations.atRisk} description={`${formatBRL(metrics.cancellations.atRiskMrrCents)} de MRR em risco`} icon={AlertTriangle}
-              onClick={metrics.cancellations.atRisk > 0 ? () => setOverdueOpen(true) : undefined} actionLabel="Ver quem são" />
+              onClick={metrics.cancellations.atRisk > 0 ? () => openList({ type: "overdue" }) : undefined} actionLabel="Ver quem são" />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -297,12 +318,7 @@ export default function SalesSubscriptions() {
         </>
       )}
 
-      {metrics && (
-        <>
-          <ActiveClinicsDialog open={activeOpen} onOpenChange={setActiveOpen} clinics={metrics.activeList} onOpenDeal={setOpenDealId} />
-          <ActiveClinicsDialog overdueOnly open={overdueOpen} onOpenChange={setOverdueOpen} clinics={metrics.activeList} onOpenDeal={setOpenDealId} />
-        </>
-      )}
+      {listView && <PortfolioListDialog open={listOpen} onOpenChange={setListOpen} view={listView} onOpenDeal={setOpenDealId} />}
       <DealSheetById dealId={openDealId} onClose={() => setOpenDealId(null)} />
     </div>
   );

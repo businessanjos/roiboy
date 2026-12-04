@@ -38,8 +38,8 @@ describe("painel de assinaturas (RykaPay)", () => {
     ]), TODAY, all);
     expect(m.activeList).toHaveLength(m.activeClinics);
     expect(m.activeList).toEqual([
-      { dealId: "A", clinic: "A", seller: "Ana", kind: "Mensal", since: "2026-11-12", mrrCents: 350000, receivedCents: 350000, overdue: false },
-      { dealId: "B", clinic: "B", seller: "Bia", kind: "Anual", since: "2026-10-01", mrrCents: 300000, receivedCents: 3600000, overdue: false },
+      { dealId: "A", clinic: "A", seller: "Ana", kind: "Mensal", since: "2026-11-12", mrrCents: 350000, annualMrrCents: 0, receivedCents: 350000, overdue: false },
+      { dealId: "B", clinic: "B", seller: "Bia", kind: "Anual", since: "2026-10-01", mrrCents: 300000, annualMrrCents: 300000, receivedCents: 3600000, overdue: false },
     ]);
   });
 

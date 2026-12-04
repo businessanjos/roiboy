@@ -130,7 +130,7 @@ export function trimLeadingEmpty<T>(rows: T[], isEmpty: (row: T) => boolean, kee
   return first <= 0 ? rows : rows.slice(Math.max(0, first - keep));
 }
 
-export function RankingBars({ data, tv }: { data: PortfolioMetrics["ranking"]; tv?: boolean }) {
+export function RankingBars({ data, tv, onOpenSeller }: { data: PortfolioMetrics["ranking"]; tv?: boolean; onOpenSeller?: (seller: string) => void }) {
   const max = Math.max(...data.map(d => d.receivedCents), 0);
   if (!data.length) return <div className={cn("flex items-center justify-center text-muted-foreground", tv ? "h-full text-lg" : "h-40 text-sm")}>Sem vendas pagas no RykaPay ainda.</div>;
   return (
@@ -147,12 +147,21 @@ export function RankingBars({ data, tv }: { data: PortfolioMetrics["ranking"]; t
             <span className="block h-full rounded-full bg-foreground/80" style={{ width: max ? `${Math.max(2, (row.receivedCents / max) * 100)}%` : "0%" }} />
           </span>
           <span className={cn("shrink-0 text-right font-semibold tabular-nums", !tv && "sm:w-28")}>{formatBRL(row.receivedCents)}</span>
-          <span
-            className={cn("shrink-0 rounded-full bg-muted px-2 py-0.5 text-center tabular-nums text-muted-foreground", tv ? "w-24 text-sm" : "w-[4.75rem] text-xs")}
-            title={`${row.activeClinics} ${row.activeClinics === 1 ? "clínica ativa" : "clínicas ativas"}`}
-          >
-            {row.activeClinics} {row.activeClinics === 1 ? "ativa" : "ativas"}
-          </span>
+          {onOpenSeller && !tv && row.activeClinics > 0 ? (
+            <button
+              type="button" onClick={() => onOpenSeller(row.seller)} aria-label={`Ver as clínicas ativas de ${row.seller}`} title="Ver quem são"
+              className="w-[4.75rem] shrink-0 rounded-full bg-muted px-2 py-0.5 text-center text-xs tabular-nums text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {row.activeClinics} {row.activeClinics === 1 ? "ativa" : "ativas"}
+            </button>
+          ) : (
+            <span
+              className={cn("shrink-0 rounded-full bg-muted px-2 py-0.5 text-center tabular-nums text-muted-foreground", tv ? "w-24 text-sm" : "w-[4.75rem] text-xs")}
+              title={`${row.activeClinics} ${row.activeClinics === 1 ? "clínica ativa" : "clínicas ativas"}`}
+            >
+              {row.activeClinics} {row.activeClinics === 1 ? "ativa" : "ativas"}
+            </span>
+          )}
         </li>
       ))}
     </ol>
