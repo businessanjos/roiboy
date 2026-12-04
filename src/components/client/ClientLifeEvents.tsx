@@ -84,9 +84,11 @@ import { differenceInDays, addYears, isBefore } from "date-fns";
 import { parseLocalDate, formatLocalDate } from "@/lib/dateUtils";
 import { ptBR } from "date-fns/locale";
 import { ImageGalleryLightbox } from "@/components/ui/image-gallery-lightbox";
+import { isBlankCxMessage, pickExistingBirthday } from "@/lib/cxMomentDuplicates";
 
 interface LifeEvent {
   id: string;
+  client_id: string;
   event_type: string;
   event_date: string | null;
   title: string;
@@ -147,6 +149,8 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
   const [eventToDelete, setEventToDelete] = useState<LifeEvent | null>(null);
   const [editingEvent, setEditingEvent] = useState<LifeEvent | null>(null);
   const [saving, setSaving] = useState(false);
+  // Which creation path is waiting for the "this record already has a birthday" answer.
+  const [confirmDuplicate, setConfirmDuplicate] = useState<null | "quick" | "form">(null);
 
   // Quick add state
   const [quickTitle, setQuickTitle] = useState("");
@@ -232,8 +236,25 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
     }
   };
 
-  const handleQuickAdd = async () => {
+  const existingBirthday = pickExistingBirthday(events, clientId);
+  const describeBirthday = (event: LifeEvent) => {
+    const state =
+      event.send_status === "scheduled" && event.scheduled_send_at
+        ? `agendado para ${new Date(event.scheduled_send_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`
+        : isBlankCxMessage(event.message)
+        ? "ainda sem mensagem"
+        : event.send_status === "sent"
+        ? "já enviado"
+        : "sem envio agendado";
+    return `“${event.title}” (${state})`;
+  };
+
+  const handleQuickAdd = async (force?: unknown) => {
     if (!quickTitle.trim() || !currentUser?.account_id) return;
+    if (force !== true && quickType === "birthday" && existingBirthday) {
+      setConfirmDuplicate("quick");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -395,7 +416,7 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
     return sendDate.toISOString();
   };
 
-  const handleSave = async () => {
+  const handleSave = async (force?: unknown) => {
     if (!formTitle.trim()) {
       toast.error("Título é obrigatório");
       return;
@@ -418,6 +439,11 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
 
     if (!currentUser?.account_id) {
       toast.error("Usuário não encontrado");
+      return;
+    }
+
+    if (force !== true && !editingEvent && formType === "birthday" && existingBirthday) {
+      setConfirmDuplicate("form");
       return;
     }
 
@@ -881,6 +907,17 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
           </DialogHeader>
 
           <div className="space-y-4 py-4">
+            {!editingEvent && formType === "birthday" && existingBirthday && (
+              <div role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+                <p className="font-medium">Esta ficha já tem um aniversário</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {describeBirthday(existingBirthday)}. Para trocar a mensagem, a foto ou a data, edite o que já existe.
+                </p>
+                <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => openEditDialog(existingBirthday)}>
+                  Editar o aniversário existente
+                </Button>
+              </div>
+            )}
             <div className="space-y-2">
               <Label>Tipo de Momento</Label>
               <Select value={formType} onValueChange={setFormType}>
@@ -1189,6 +1226,40 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {/* Second birthday on the same record */}
+      <AlertDialog open={confirmDuplicate !== null} onOpenChange={(open) => { if (!open) setConfirmDuplicate(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Esta ficha já tem um aniversário</AlertDialogTitle>
+            <AlertDialogDescription>
+              {existingBirthday ? `${describeBirthday(existingBirthday)}. ` : ""}
+              Para trocar a mensagem, a foto ou a data, edite o que já existe. Crie outro só se for o aniversário de outra pessoa desta ficha.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Voltar</AlertDialogCancel>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const from = confirmDuplicate;
+                setConfirmDuplicate(null);
+                if (from === "quick") handleQuickAdd(true);
+                else handleSave(true);
+              }}
+            >
+              É de outra pessoa, criar
+            </Button>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmDuplicate(null);
+                if (existingBirthday) openEditDialog(existingBirthday);
+              }}
+            >
+              Editar o existente
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

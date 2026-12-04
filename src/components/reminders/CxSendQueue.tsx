@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { usePagedList } from "@/hooks/usePagedList";
 import { PagerFor } from "@/components/ui/list-pagination";
 import { buildCxOverview, CX_TIME_ZONE } from "@/lib/cxQueueOverview";
+import { shadowedBlankBirthdayIds } from "@/lib/cxMomentDuplicates";
 import CxQueueDashboard from "./CxQueueDashboard";
 import { CxPeriodFilter, CxPeriodValue, cxPeriodBounds } from "./CxPeriodFilter";
 
@@ -174,7 +175,7 @@ export default function CxSendQueue() {
   const [detail, setDetail] = useState<QueueRow | null>(null);
   const [activeKpi, setActiveKpi] = useState<string | null>(null);
 
-  const { data: rows = [], isLoading, error } = useQuery({
+  const { data: allRows = [], isLoading, error } = useQuery({
     queryKey: ["cx-send-queue"],
     queryFn: async () => {
       const all: QueueRow[] = [];
@@ -191,6 +192,11 @@ export default function CxSendQueue() {
       return all;
     },
   });
+  // Blank birthdays that only repeat one already scheduled with its message stay out of the queue.
+  const rows = useMemo(() => {
+    const hidden = shadowedBlankBirthdayIds(allRows);
+    return hidden.size ? allRows.filter((r) => !hidden.has(r.id)) : allRows;
+  }, [allRows]);
 
   const { data: activeIds } = useQuery({
     queryKey: ["cx-send-queue-active-contracts"],
