@@ -463,3 +463,9 @@
 - [x] Edição da meta mensal por clique no valor, compartilhada pela ficha e pela lista; envio do Clínica Ryka intacto. Ajuste local com opção de restaurar a meta da integração.
 - [x] 27 testes passaram; editor conferido com sessão real e sem salvar valores reais, 810 e 390 px sem rolagem lateral; compilação OK. Check desfeito validado em teste, não em cliente real.
 - [ ] Envio da meta editada ao Clínica Ryka: aguarda escolha do Lucas entre só ROY ou ambos; por enquanto vale só no ROY.
+
+## Aniversários dos clientes ativos (planilha de conferência)
+- [x] 33 aniversários com mensagem e foto reagendados para o próximo aniversário (2027), 8h, com repetição anual; todos com contrato ativo, conferido no banco.
+- [x] 23 pausados com mensagem e foto religados do mesmo jeito; Danusa Gazolla e Tatiana Morais (sem foto) foram para a lista da equipe. 4 repetidos só com o texto "Aniversário" ficaram pausados para não saírem antes do oficial.
+- [x] 20 sobras em branco apagadas, com cópia em aniversarios-sobras-apagadas.csv.
+- [x] Planilha atualizada em aniversarios-conferencia_v2.xlsx (equipe 62, prontos 106, sem aniversário 19).
