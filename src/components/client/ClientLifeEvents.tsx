@@ -84,7 +84,7 @@ import { differenceInDays, addYears, isBefore } from "date-fns";
 import { parseLocalDate, formatLocalDate } from "@/lib/dateUtils";
 import { ptBR } from "date-fns/locale";
 import { ImageGalleryLightbox } from "@/components/ui/image-gallery-lightbox";
-import { isBlankCxMessage, pickExistingBirthday } from "@/lib/cxMomentDuplicates";
+import { findRepeatedMoment, isBlankCxMessage, momentSendAt, pickExistingBirthday } from "@/lib/cxMomentDuplicates";
 
 interface LifeEvent {
   id: string;
@@ -150,7 +150,10 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
   const [editingEvent, setEditingEvent] = useState<LifeEvent | null>(null);
   const [saving, setSaving] = useState(false);
   // Which creation path is waiting for the "this record already has a birthday" answer.
-  const [confirmDuplicate, setConfirmDuplicate] = useState<null | "quick" | "form">(null);
+  // The moment already on the record that the one being created would repeat.
+  const [repeated, setRepeated] = useState<LifeEvent | null>(null);
+  // Client's own birth date, used to pre-fill a new birthday.
+  const [birthDate, setBirthDate] = useState("");
 
   // Quick add state
   const [quickTitle, setQuickTitle] = useState("");
@@ -214,6 +217,15 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
     }
   }, [clientId, linkedClientIds]);
 
+  useEffect(() => {
+    let active = true;
+    setBirthDate("");
+    supabase.from("clients").select("birth_date").eq("id", clientId).maybeSingle().then(({ data }) => {
+      if (active) setBirthDate((data?.birth_date || "").slice(0, 10));
+    });
+    return () => { active = false; };
+  }, [clientId]);
+
   const fetchEvents = async () => {
     setLoading(true);
     try {
@@ -249,12 +261,12 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
     return `“${event.title}” (${state})`;
   };
 
-  const handleQuickAdd = async (force?: unknown) => {
+  const handleQuickAdd = async () => {
     if (!quickTitle.trim() || !currentUser?.account_id) return;
-    if (force !== true && quickType === "birthday" && existingBirthday) {
-      setConfirmDuplicate("quick");
-      return;
-    }
+    const dup = findRepeatedMoment(events, clientId, {
+      event_type: quickType, title: quickTitle, event_date: quickType === "birthday" ? birthDate || null : null,
+    });
+    if (dup) { setRepeated(dup); return; }
 
     setSaving(true);
     try {
@@ -265,6 +277,7 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
           client_id: clientId,
           event_type: quickType,
           title: quickTitle.trim(),
+          event_date: quickType === "birthday" ? birthDate || null : null,
           source: "manual",
           is_recurring: quickType === "birthday" || quickType === "anniversary",
         });
@@ -308,8 +321,22 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
     if (imageInputRef.current) imageInputRef.current.value = "";
   };
 
+  // A birthday is yearly and sent on its next occurrence, so a new one starts with the
+  // client's own date, the yearly repeat and the automatic send already filled in.
+  const prefillBirthday = () => {
+    setFormDate((current) => current || birthDate);
+    setFormRecurring(true);
+    setFormAutoSend(true);
+  };
+
+  const changeFormType = (type: string) => {
+    setFormType(type);
+    if (!editingEvent && type === "birthday") prefillBirthday();
+  };
+
   const openNewDialog = () => {
     resetForm();
+    prefillBirthday();
     setDialogOpen(true);
   };
 
@@ -398,25 +425,10 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
   // Calculate scheduled_send_at based on date, time and recurrence
   const calculateScheduledSendAt = (): string | null => {
     if (!formAutoSend || !formDate) return null;
-    
-    const [year, month, day] = formDate.split('-').map(Number);
-    const [hours, minutes] = formSendTime.split(':').map(Number);
-    
-    let sendDate = new Date(year, month - 1, day, hours, minutes);
-    
-    // Para eventos recorrentes, calcular próxima ocorrência
-    if (formRecurring) {
-      const today = new Date();
-      sendDate.setFullYear(today.getFullYear());
-      if (sendDate < today) {
-        sendDate.setFullYear(today.getFullYear() + 1);
-      }
-    }
-    
-    return sendDate.toISOString();
+    return momentSendAt(formDate, formSendTime, formRecurring || formType === "birthday").toISOString();
   };
 
-  const handleSave = async (force?: unknown) => {
+  const handleSave = async () => {
     if (!formTitle.trim()) {
       toast.error("Título é obrigatório");
       return;
@@ -442,10 +454,8 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
       return;
     }
 
-    if (force !== true && !editingEvent && formType === "birthday" && existingBirthday) {
-      setConfirmDuplicate("form");
-      return;
-    }
+    const dup = findRepeatedMoment(events, clientId, { event_type: formType, title: formTitle, event_date: formDate || null }, editingEvent?.id);
+    if (dup) { setRepeated(dup); return; }
 
     setSaving(true);
     try {
@@ -911,7 +921,7 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
               <div role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
                 <p className="font-medium">Esta ficha já tem um aniversário</p>
                 <p className="mt-0.5 text-muted-foreground">
-                  {describeBirthday(existingBirthday)}. Para trocar a mensagem, a foto ou a data, edite o que já existe.
+                  {describeBirthday(existingBirthday)}. Cada ficha tem um só aniversário: para trocar a mensagem, a foto ou a data, edite o que já existe.
                 </p>
                 <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => openEditDialog(existingBirthday)}>
                   Editar o aniversário existente
@@ -920,7 +930,7 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
             )}
             <div className="space-y-2">
               <Label>Tipo de Momento</Label>
-              <Select value={formType} onValueChange={setFormType}>
+              <Select value={formType} onValueChange={changeFormType}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1111,21 +1121,8 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
                 />
                 {formDate && (
                   <p className="text-xs text-muted-foreground">
-                    {formRecurring ? (
-                      <>Próximo envio: {(() => {
-                        const [year, month, day] = formDate.split('-').map(Number);
-                        const [hours, minutes] = formSendTime.split(':').map(Number);
-                        let sendDate = new Date(year, month - 1, day, hours, minutes);
-                        const today = new Date();
-                        sendDate.setFullYear(today.getFullYear());
-                        if (sendDate < today) {
-                          sendDate.setFullYear(today.getFullYear() + 1);
-                        }
-                        return sendDate.toLocaleString("pt-BR");
-                      })()}</>
-                    ) : (
-                      <>Envio em: {new Date(`${formDate}T${formSendTime}`).toLocaleString("pt-BR")}</>
-                    )}
+                    {formRecurring || formType === "birthday" ? "Próximo envio: " : "Envio em: "}
+                    {momentSendAt(formDate, formSendTime || "09:00", formRecurring || formType === "birthday").toLocaleString("pt-BR")}
                   </p>
                 )}
               </div>
@@ -1201,7 +1198,7 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
               <Button variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button onClick={handleSave} disabled={saving}>
+              <Button onClick={() => handleSave()} disabled={saving || (!editingEvent && formType === "birthday" && !!existingBirthday)}>
                 {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Salvar
               </Button>
@@ -1230,33 +1227,25 @@ export function ClientLifeEvents({ clientId }: ClientLifeEventsProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {/* Second birthday on the same record */}
-      <AlertDialog open={confirmDuplicate !== null} onOpenChange={(open) => { if (!open) setConfirmDuplicate(null); }}>
+      {/* The moment being created already exists on this record */}
+      <AlertDialog open={repeated !== null} onOpenChange={(open) => { if (!open) setRepeated(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Esta ficha já tem um aniversário</AlertDialogTitle>
+            <AlertDialogTitle>
+              {repeated?.event_type === "birthday" ? "Esta ficha já tem um aniversário" : "Este momento já existe na ficha"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {existingBirthday ? `${describeBirthday(existingBirthday)}. ` : ""}
-              Para trocar a mensagem, a foto ou a data, edite o que já existe. Crie outro só se for o aniversário de outra pessoa desta ficha.
+              {repeated ? `${describeBirthday(repeated)}. ` : ""}
+              Para não duplicar, o ROY não cria outro igual. Se precisar trocar a mensagem, a foto ou a data, edite o que já existe.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Voltar</AlertDialogCancel>
-            <Button
-              variant="outline"
-              onClick={() => {
-                const from = confirmDuplicate;
-                setConfirmDuplicate(null);
-                if (from === "quick") handleQuickAdd(true);
-                else handleSave(true);
-              }}
-            >
-              É de outra pessoa, criar
-            </Button>
             <AlertDialogAction
               onClick={() => {
-                setConfirmDuplicate(null);
-                if (existingBirthday) openEditDialog(existingBirthday);
+                const target = repeated;
+                setRepeated(null);
+                if (target) openEditDialog(target);
               }}
             >
               Editar o existente

@@ -55,3 +55,54 @@ export function pickExistingBirthday<T extends RecordMoment>(events: T[], client
     null
   );
 }
+
+interface DraftMoment {
+  event_type: string;
+  title: string;
+  event_date: string | null;
+}
+
+const sameText = (a: string, b: string) => {
+  const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(a) === norm(b);
+};
+
+/**
+ * The moment on this client's own record that makes the draft a repeat, or null.
+ * A record holds one birthday, so a new birthday always repeats the existing one;
+ * any other moment repeats only when type, title and date are all the same.
+ * `ignoreId` is the moment being edited: it never repeats itself, and editing a
+ * birthday that already exists is never blocked by the one-birthday rule.
+ */
+export function findRepeatedMoment<T extends RecordMoment & { id: string; title: string; event_date: string | null }>(
+  events: T[], clientId: string, draft: DraftMoment, ignoreId?: string | null,
+): T | null {
+  if (!ignoreId && draft.event_type === "birthday") {
+    const birthday = pickExistingBirthday(events, clientId);
+    if (birthday) return birthday;
+  }
+  return (
+    events.find(
+      (e) =>
+        e.id !== ignoreId &&
+        e.client_id === clientId &&
+        e.event_type === draft.event_type &&
+        sameText(e.title, draft.title) &&
+        (e.event_date || "").slice(0, 10) === (draft.event_date || "").slice(0, 10),
+    ) || null
+  );
+}
+
+/**
+ * When a moment is sent: a yearly date (birthday or recurring) goes out on its next
+ * occurrence from today on, never in the year stored in the date (a birth year).
+ */
+export function momentSendAt(date: string, time: string, yearly: boolean, now: Date = new Date()): Date {
+  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+  const send = new Date(year, month - 1, day, hours || 0, minutes || 0);
+  if (!yearly) return send;
+  send.setFullYear(now.getFullYear());
+  if (send < now) send.setFullYear(now.getFullYear() + 1);
+  return send;
+}

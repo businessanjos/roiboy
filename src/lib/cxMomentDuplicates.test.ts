@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBlankCxMessage, pickExistingBirthday, shadowedBlankBirthdayIds } from "./cxMomentDuplicates";
+import { findRepeatedMoment, isBlankCxMessage, momentSendAt, pickExistingBirthday, shadowedBlankBirthdayIds } from "./cxMomentDuplicates";
 
 const moment = (patch: Record<string, unknown> = {}) => ({
   id: "blank", client_id: "c1", event_type: "birthday", event_date: "1987-12-15",
@@ -39,5 +39,39 @@ describe("CX birthday duplicates", () => {
     ];
     expect(pickExistingBirthday(events, "c1")?.id).toBe("d");
     expect(pickExistingBirthday(events.slice(0, 2), "c1")).toBeNull();
+  });
+});
+
+describe("momentos repetidos na ficha", () => {
+  const rec = (patch: Record<string, unknown> = {}) => ({
+    id: "a", client_id: "c1", event_type: "birthday", title: "Aniversário-Roberta", event_date: "1989-10-27",
+    message: "Parabéns!", send_status: "scheduled", ...patch,
+  });
+  it("não deixa criar um segundo aniversário na ficha, mesmo com outra data ou título", () => {
+    expect(findRepeatedMoment([rec()], "c1", { event_type: "birthday", title: "test", event_date: "2019-05-15" })?.id).toBe("a");
+  });
+  it("o aniversário de uma ficha vinculada não bloqueia esta ficha", () => {
+    expect(findRepeatedMoment([rec({ client_id: "c2" })], "c1", { event_type: "birthday", title: "x", event_date: null })).toBeNull();
+  });
+  it("não deixa criar dois momentos idênticos (mesmo tipo, título e data)", () => {
+    const trip = rec({ id: "t", event_type: "travel", title: "Viagem a Paris", event_date: "2026-07-01" });
+    expect(findRepeatedMoment([trip], "c1", { event_type: "travel", title: "  viagem a  PARIS ", event_date: "2026-07-01" })?.id).toBe("t");
+    expect(findRepeatedMoment([trip], "c1", { event_type: "travel", title: "Viagem a Paris", event_date: "2027-07-01" })).toBeNull();
+    expect(findRepeatedMoment([trip], "c1", { event_type: "travel", title: "Viagem a Roma", event_date: "2026-07-01" })).toBeNull();
+    expect(findRepeatedMoment([trip], "c1", { event_type: "celebration", title: "Viagem a Paris", event_date: "2026-07-01" })).toBeNull();
+  });
+  it("editar um momento não o trata como repetido de si mesmo", () => {
+    expect(findRepeatedMoment([rec()], "c1", { event_type: "birthday", title: "Aniversário-Roberta", event_date: "1989-10-27" }, "a")).toBeNull();
+  });
+});
+
+describe("data do envio do momento", () => {
+  const now = new Date(2026, 11, 4, 12, 0);
+  it("aniversário é agendado para a próxima ocorrência, deste ano em diante", () => {
+    expect(momentSendAt("1989-12-20", "09:00", true, now)).toEqual(new Date(2026, 11, 20, 9, 0));
+    expect(momentSendAt("1989-10-27", "09:00", true, now)).toEqual(new Date(2027, 9, 27, 9, 0));
+  });
+  it("momento que não se repete é enviado na própria data", () => {
+    expect(momentSendAt("2027-03-10", "14:30", false, now)).toEqual(new Date(2027, 2, 10, 14, 30));
   });
 });
