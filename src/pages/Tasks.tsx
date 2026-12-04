@@ -89,6 +89,7 @@ import {
   Download,
   CalendarClock,
   MoreHorizontal,
+  ListChecks,
   SlidersHorizontal,
   Check,
   X,
@@ -122,6 +123,8 @@ import { withTaskRelations } from "@/lib/tasks/fetchTaskRelations";
 import { mergeTaskPages, nextAutoLoadStep } from "@/lib/tasks/taskRelations";
 import { useAutoLoadMore } from "@/hooks/useAutoLoadMore";
 import { VirtualRows } from "@/components/tasks/VirtualRows";
+import { TaskBulkBar } from "@/components/tasks/TaskBulkBar";
+import { planTaskBulkAction, pruneTaskSelection, runTaskBulkSteps, type TaskBulkAction } from "@/lib/tasks/bulkTasks";
 import { ptBR } from "date-fns/locale";
 
 interface User {
@@ -279,6 +282,10 @@ export default function Tasks() {
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [statusManagerOpen, setStatusManagerOpen] = useState(false);
   const [rulerLaunchOpen, setRulerLaunchOpen] = useState(false);
+  // Seleção de várias tarefas (lista): ações em grupo.
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [filterDateStart, setFilterDateStart] = usePersistedFilter<string>("tasks", "filterDateStart", "");
   const [filterDateEnd, setFilterDateEnd] = usePersistedFilter<string>("tasks", "filterDateEnd", "");
   const [filterStage, setFilterStage] = usePersistedFilter<string>("tasks", "filterStage", "all");
@@ -826,6 +833,15 @@ export default function Tasks() {
     }
   }, [invalidateTasks]);
 
+  const toggleTaskSelected = useCallback((id: string) => {
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+  const cancelSelection = useCallback(() => { setSelectionMode(false); setSelectedTaskIds(new Set()); }, []);
+
   const openEditDialog = useCallback((task: Task) => {
     setEditingTask(task);
     setInitialStatus(undefined);
@@ -1134,6 +1150,49 @@ export default function Tasks() {
   // mostra os cartões de cada coluna aos poucos. Ao chegar ao fim, o próximo
   // bloco do histórico é buscado sozinho.
   const paginatedTasks = sortedTasks;
+
+  // A seleção vale só para o que está na lista: o que sai por filtro, aba ou
+  // alteração deixa de estar selecionado. O quadro não tem seleção.
+  useEffect(() => {
+    if (!selectionMode || (fetchingAnyTasks && paginatedTasks.length === 0)) return;
+    setSelectedTaskIds((prev) => {
+      const next = pruneTaskSelection(prev, paginatedTasks.map((t) => t.id));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectionMode, paginatedTasks, fetchingAnyTasks]);
+  useEffect(() => { if (viewMode === "kanban") cancelSelection(); }, [viewMode, cancelSelection]);
+
+  const selectedTasks = useMemo(
+    () => paginatedTasks.filter((t) => selectedTaskIds.has(t.id)),
+    [paginatedTasks, selectedTaskIds],
+  );
+  const allVisibleSelected = paginatedTasks.length > 0 && selectedTasks.length === paginatedTasks.length;
+  const toggleAllVisible = (selected: boolean) =>
+    setSelectedTaskIds(selected ? new Set(paginatedTasks.map((t) => t.id)) : new Set());
+
+  const handleBulkAction = async (action: TaskBulkAction) => {
+    if (bulkBusy || selectedTasks.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const steps = planTaskBulkAction(selectedTasks, action, new Date().toISOString());
+      const { changed, failed } = await runTaskBulkSteps(steps, async (ids, patch) => {
+        const table = supabase.from("internal_tasks");
+        const { data, error } = patch === null
+          ? await table.delete().in("id", ids).select("id")
+          : await table.update(patch as any).in("id", ids).select("id");
+        return { data: data as { id: string }[] | null, error };
+      });
+      const verb = action.kind === "delete" ? "excluída" : "alterada";
+      const done = `${changed} ${changed === 1 ? `tarefa ${verb}` : `tarefas ${verb}s`}`;
+      if (failed === 0) toast.success(done);
+      else if (changed === 0) toast.error("Não foi possível alterar as tarefas selecionadas.");
+      else toast.warning(`${done}. ${failed} não ${failed === 1 ? "pôde ser alterada" : "puderam ser alteradas"}.`);
+      if (changed > 0) setSelectedTaskIds(new Set());
+      invalidateTasks();
+    } finally {
+      setBulkBusy(false);
+    }
+  };
   const isKanbanView = viewMode === "kanban";
   const shownCount = isKanbanView ? Math.min(kanbanLimit, longestColumn) : sortedTasks.length;
   const loadedCount = isKanbanView ? longestColumn : sortedTasks.length;
@@ -1470,9 +1529,10 @@ export default function Tasks() {
               <button
                 type="button"
                 role="checkbox"
-                aria-checked={isCompleted}
-                aria-label={isCompleted ? `Reabrir ${title}` : `Concluir ${title}`}
+                aria-checked={selectionMode ? selectedTaskIds.has(task.id) : isCompleted}
+                aria-label={selectionMode ? `Selecionar ${title}` : isCompleted ? `Reabrir ${title}` : `Concluir ${title}`}
                 onClick={() => {
+                  if (selectionMode) { toggleTaskSelected(task.id); return; }
                   const completedStatus = customStatuses.find(s => s.is_completed_status);
                   const pendingStatus = customStatuses.find(s => !s.is_completed_status);
                   const newStatusId = isCompleted ? pendingStatus?.id : completedStatus?.id;
@@ -1480,13 +1540,13 @@ export default function Tasks() {
                 }}
                 className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span aria-hidden className={cn("flex h-5 w-5 items-center justify-center rounded-full border", isCompleted ? "border-success bg-success text-success-foreground" : "border-muted-foreground/50")}>
-                  {isCompleted && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                <span aria-hidden className={cn("flex h-5 w-5 items-center justify-center border", selectionMode ? "rounded" : "rounded-full", selectionMode ? (selectedTaskIds.has(task.id) ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50") : isCompleted ? "border-success bg-success text-success-foreground" : "border-muted-foreground/50")}>
+                  {(selectionMode ? selectedTaskIds.has(task.id) : isCompleted) && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
                 </span>
               </button>
               <button
                 type="button"
-                onClick={() => handleTaskRowClick(task)}
+                onClick={() => selectionMode ? toggleTaskSelected(task.id) : handleTaskRowClick(task)}
                 className="flex min-w-0 flex-1 flex-col items-start self-stretch justify-center py-3 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <span className={cn("w-full truncate text-base font-semibold leading-tight", isCompleted && "line-through text-muted-foreground")}>{title}</span>
@@ -1583,7 +1643,16 @@ export default function Tasks() {
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/50">
-                <TableHead className="w-[40px]"></TableHead>
+                <TableHead className="w-[40px] text-center">
+                  {selectionMode && (
+                    <Checkbox
+                      checked={allVisibleSelected ? true : selectedTasks.length > 0 ? "indeterminate" : false}
+                      disabled={bulkBusy || tasks.length === 0}
+                      onCheckedChange={(v) => toggleAllVisible(v === true)}
+                      aria-label="Selecionar todas as tarefas da lista"
+                    />
+                  )}
+                </TableHead>
                 <TableHead className="font-medium min-w-[250px]">Tarefa</TableHead>
                 <TableHead className="font-medium text-center min-w-[100px]">Status</TableHead>
                 
@@ -1721,16 +1790,26 @@ export default function Tasks() {
                       {...rowProps}
                       className={cn(
                         "hover:bg-muted/30 cursor-pointer",
-                        isCompleted && "opacity-60"
+                        isCompleted && "opacity-60",
+                        selectionMode && selectedTaskIds.has(task.id) && "bg-primary/10 hover:bg-primary/15 opacity-100"
                       )}
                       onClick={(e) => {
                         // Don't trigger row click on interactive elements
                         const target = e.target as HTMLElement;
                         if (target.closest('button, [role="checkbox"], [role="menuitem"], a, [data-radix-collection-item]')) return;
+                        if (selectionMode) { toggleTaskSelected(task.id); return; }
                         handleTaskRowClick(task);
                       }}
                     >
                       <TableCell className="text-center">
+                        {selectionMode ? (
+                          <Checkbox
+                            checked={selectedTaskIds.has(task.id)}
+                            disabled={bulkBusy}
+                            onCheckedChange={() => toggleTaskSelected(task.id)}
+                            aria-label={`Selecionar ${task.activity_type?.name || task.title}`}
+                          />
+                        ) : (
                         <Checkbox
                           checked={isCompleted}
                           onCheckedChange={() => {
@@ -1745,6 +1824,7 @@ export default function Tasks() {
                             isCompleted ? "bg-success border-success text-white" : "border-muted-foreground/40"
                           )}
                         />
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="min-w-0">
@@ -2087,6 +2167,11 @@ export default function Tasks() {
                   <Check className={cn("mr-2 h-4 w-4", viewMode === "kanban" ? "text-accent" : "opacity-0")} />Kanban
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
+                {viewMode === "list" && (
+                  <DropdownMenuItem className="h-11" onSelect={() => selectionMode ? cancelSelection() : setSelectionMode(true)}>
+                    <ListChecks className="mr-2 h-4 w-4" />{selectionMode ? "Cancelar seleção" : "Selecionar tarefas"}
+                  </DropdownMenuItem>
+                )}
                 {canExportTasks && (
                   <DropdownMenuItem className="h-11" onSelect={() => handleExportTasks()}>
                     <Download className="mr-2 h-4 w-4" />Exportar tarefas
@@ -2446,6 +2531,18 @@ export default function Tasks() {
                 Kanban
               </Button>
             </div>
+            {viewMode === "list" && (
+              <Button
+                variant={selectionMode ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => selectionMode ? cancelSelection() : setSelectionMode(true)}
+                className="h-9"
+                aria-pressed={selectionMode}
+              >
+                <ListChecks className="h-4 w-4 mr-1.5" />
+                Selecionar
+              </Button>
+            )}
             {canExportTasks && (
               <Button
                 variant="outline"
@@ -2597,6 +2694,20 @@ export default function Tasks() {
         </>
       ) : (
         <>
+        {selectionMode && (
+          <TaskBulkBar
+            count={selectedTasks.length}
+            completedCount={selectedTasks.filter((t) => t.completed_at).length}
+            visibleCount={paginatedTasks.length}
+            allSelected={allVisibleSelected}
+            busy={bulkBusy}
+            statuses={customStatuses as any}
+            users={users}
+            onToggleAll={toggleAllVisible}
+            onApply={handleBulkAction}
+            onCancel={cancelSelection}
+          />
+        )}
         <Tabs value={activeTab || "all"} onValueChange={(v) => setActiveTab(v === "all" ? null : v)} className="space-y-3 lg:space-y-4">
           <TabsList className="hidden lg:flex bg-muted/50 p-1 flex-wrap h-auto gap-1">
             <TabsTrigger 

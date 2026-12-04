@@ -469,3 +469,7 @@
 - [x] 23 pausados com mensagem e foto religados do mesmo jeito; Danusa Gazolla e Tatiana Morais (sem foto) foram para a lista da equipe. 4 repetidos só com o texto "Aniversário" ficaram pausados para não saírem antes do oficial.
 - [x] 20 sobras em branco apagadas, com cópia em aniversarios-sobras-apagadas.csv.
 - [x] Planilha atualizada em aniversarios-conferencia_v2.xlsx (equipe 62, prontos 106, sem aniversário 19).
+
+## Seleção de várias tarefas (Tarefas de Vendas)
+- [x] Botão Selecionar na lista, barra com Concluir, Status, Prioridade, Prazo, Responsável e Excluir (com aviso das concluídas); 6 testes passaram e seleção/confirmações conferidas na tela, sempre canceladas.
+- [ ] Aplicar de verdade uma ação em grupo: não executado para não alterar nem excluir tarefas reais.
