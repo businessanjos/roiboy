@@ -932,6 +932,13 @@
       "when": 1796224483883,
       "tag": "0132_cr_subscription_commissions",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796390212619,
+      "tag": "0133_cr_commission_entry_adjustments",
+      "breakpoints": true
     }
   ]
 }

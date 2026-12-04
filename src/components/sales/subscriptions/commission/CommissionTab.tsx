@@ -13,6 +13,7 @@ import { buildCsv, downloadCsv } from "@/lib/cs/checkinsExport";
 import { IndicatorCard, SectionHeader } from "@/components/sales/subscriptions/PortfolioParts";
 import { CommissionRecipientsDialog } from "./CommissionRecipientsDialog";
 import { CommissionCheckDialog } from "./CommissionCheckDialog";
+import { CommissionBaseDialog } from "./CommissionBaseDialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,6 +73,7 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
   const commissions = useCrCommissions({ enabled: !manage.isLoading, canManage, portfolioAt: portfolio?.generatedAt, portfolioPartial: portfolio?.partial });
   const [recipientsOpen, setRecipientsOpen] = useState(false);
   const [checkOpen, setCheckOpen] = useState(false);
+  const [baseEntryId, setBaseEntryId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ period: CommissionPeriodRow; action: CommissionAction } | null>(null);
   const [note, setNote] = useState("");
   const [shown, setShown] = useState(40);
@@ -107,6 +109,14 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
     && (listMethod === "todas" || e.payment_method === listMethod)
     && (listStatus === "todas" || e.status === listStatus)
   ), [entries, search, listRecipient, listMethod, listStatus]);
+  // Correções de valor por lançamento, da mais recente para a mais antiga.
+  const adjustmentsByCharge = useMemo(() => {
+    const map = new Map<string, typeof commissions.adjustments>();
+    for (const a of commissions.adjustments) map.set(a.charge_key, [...(map.get(a.charge_key) ?? []), a]);
+    return map;
+  }, [commissions.adjustments]);
+  const baseEntry = baseEntryId ? entries.find(e => e.id === baseEntryId) ?? null : null;
+  const baseEditable = Boolean(baseEntry && commissions.canAdjust && baseEntry.kind !== "estorno" && baseEntry.status === "em_apuracao");
   const listFilterCount = Number(listRecipient !== "todos") + Number(listMethod !== "todas") + Number(listStatus !== "todas");
   // Com filtro de forma de pagamento, os totais seguem os lançamentos; sem ele, a apuração fechada de cada mês.
   const totals = useMemo(() => {
@@ -380,7 +390,20 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
                           ) : COMMISSION_METHOD_LABEL[e.payment_method]}
                           {e.kind === "pix_integral" && <span className="ml-1 text-xs text-muted-foreground">· venda inteira</span>}
                         </td>
-                        <td className={cn("px-3 py-2.5 text-right tabular-nums", e.base_cents < 0 && "text-destructive")}>{formatBRL(e.base_cents)}</td>
+                        <td className={cn("px-3 py-2.5 text-right tabular-nums", e.base_cents < 0 && "text-destructive")}>
+                          {(() => {
+                            const history = adjustmentsByCharge.get(e.charge_key);
+                            const corrected = history?.[0]?.new_base_cents != null;
+                            const canOpen = Boolean(history?.length) || (commissions.canAdjust && e.kind !== "estorno" && e.status === "em_apuracao");
+                            if (!canOpen) return formatBRL(e.base_cents);
+                            return (
+                              <button type="button" data-testid="commission-base-button" className="-mr-1 rounded px-1 tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                aria-label={`Valor do lançamento de ${e.clinic_name}`} title={corrected ? "Valor corrigido · ver histórico" : history?.length ? "Ver histórico do valor" : "Corrigir valor"} onClick={() => setBaseEntryId(e.id)}>
+                                {formatBRL(e.base_cents)}{corrected && <span className="ml-1 text-[10px] font-medium uppercase tracking-wide text-primary">corrigido</span>}
+                              </button>
+                            );
+                          })()}
+                        </td>
                         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{formatRate(e.rate_percent)}</td>
                         <td className={cn("px-3 py-2.5 text-right font-semibold tabular-nums", e.commission_cents < 0 && "text-destructive")}>{formatBRL(e.commission_cents)}</td>
                         <td className="px-4 py-2.5"><StatusBadge status={e.status} /></td>
@@ -455,6 +478,18 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
         </AlertDialogContent>
       </AlertDialog>
 
+      <CommissionBaseDialog
+        entry={baseEntry}
+        history={baseEntry ? adjustmentsByCharge.get(baseEntry.charge_key) ?? [] : []}
+        canEdit={baseEditable}
+        lockedReason={!baseEntry || baseEditable ? undefined : !commissions.canAdjust ? "Só administradores corrigem o valor de um lançamento." : "Este mês já foi fechado ou está arquivado: o valor não pode mais ser alterado."}
+        pending={commissions.adjustBase.isPending}
+        onClose={() => setBaseEntryId(null)}
+        onSave={input => baseEntry && commissions.adjustBase.mutate({ entryId: baseEntry.id, ...input }, {
+          onSuccess: () => { toast.success(input.baseCents === null ? "Valor do RykaPay restaurado." : "Valor do lançamento corrigido."); setBaseEntryId(null); },
+          onError: err => toast.error((err as Error).message),
+        })}
+      />
       {canManage && (
         <CommissionCheckDialog open={checkOpen} onOpenChange={setCheckOpen} rows={installments} periodLabel={periodLabel} today={today}
           hasCachedData={Boolean(portfolio)}

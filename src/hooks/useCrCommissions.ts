@@ -20,6 +20,10 @@ export interface CommissionEntryRow {
 }
 export interface CommissionSellerRow { id: string; name: string; contact: string | null; is_active: boolean }
 export interface CommissionAssignmentRow { deal_id: string; external_seller_id: string | null; payment_method: CommissionMethod | null; updated_at: string }
+export interface CommissionAdjustmentRow {
+  id: string; charge_key: string; original_base_cents: number; previous_base_cents: number; new_base_cents: number | null;
+  reason: string; created_by_name: string; created_at: string;
+}
 export type CommissionAction = "approve" | "unapprove" | "pay" | "reconcile";
 
 const num = (v: unknown) => Number(v) || 0;
@@ -73,12 +77,19 @@ export function useCrCommissions(options: { enabled: boolean; canManage: boolean
     enabled: enabled && options.canManage,
     staleTime: 60 * 1000,
     queryFn: async () => {
-      const [sellers, links] = await Promise.all([
+      const [sellers, links, adjustments] = await Promise.all([
         db.from("cr_commission_sellers").select("id,name,contact,is_active").order("name").limit(1000),
         db.from("cr_commission_assignments").select("deal_id,external_seller_id,payment_method,updated_at").limit(5000),
+        db.from("cr_commission_entry_adjustments").select("id,charge_key,original_base_cents,previous_base_cents,new_base_cents,reason,created_by_name,created_at").order("created_at", { ascending: false }).limit(5000),
       ]);
-      if (sellers.error || links.error) throw new Error("Não foi possível carregar os recebedores.");
-      return { sellers: sellers.data as CommissionSellerRow[], assignments: links.data as CommissionAssignmentRow[] };
+      if (sellers.error || links.error || adjustments.error) throw new Error("Não foi possível carregar os recebedores.");
+      return {
+        sellers: sellers.data as CommissionSellerRow[], assignments: links.data as CommissionAssignmentRow[],
+        adjustments: (adjustments.data as any[]).map(a => ({
+          ...a, original_base_cents: num(a.original_base_cents), previous_base_cents: num(a.previous_base_cents),
+          new_base_cents: a.new_base_cents === null ? null : num(a.new_base_cents),
+        })) as CommissionAdjustmentRow[],
+      };
     },
   });
 
@@ -168,7 +179,24 @@ export function useCrCommissions(options: { enabled: boolean; canManage: boolean
     onSettled: () => refresh(),
   });
 
+  /** Só administrador corrige o valor de um lançamento; o servidor confere de novo e grava o histórico. */
+  const canAdjust = useQuery({
+    queryKey: ["cr-commission-can-adjust", currentUser?.id],
+    enabled: enabled && options.canManage,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => { const { data: ok } = await db.rpc("cr_commission_can_adjust"); return ok === true; },
+  });
+  /** Corrige a base de um lançamento em mês aberto (`baseCents: null` volta ao valor do RykaPay), sempre com motivo. */
+  const adjustBase = useMutation({
+    mutationFn: async (input: { entryId: string; baseCents: number | null; reason: string }) => {
+      const { error } = await db.rpc("cr_commission_adjust_entry", { _entry_id: input.entryId, _base_cents: input.baseCents, _reason: input.reason });
+      if (error) throw new Error(error.message || "Não foi possível corrigir o valor.");
+    },
+    onSettled: () => refresh(),
+  });
+
   return {
+    adjustments: setup.data?.adjustments ?? [], canAdjust: canAdjust.data === true, adjustBase,
     periods: data.data?.periods ?? [], entries: data.data?.entries ?? [],
     sellers: setup.data?.sellers ?? [], assignments: setup.data?.assignments ?? [],
     isLoading: enabled && data.isLoading, isError: data.isError, isSyncing: sync.isPending,

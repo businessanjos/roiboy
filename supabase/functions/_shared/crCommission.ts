@@ -151,6 +151,8 @@ export function buildCommission(input: {
   frozenPeriods?: string[];
   /** Entries that live inside those months. */
   frozenEntries?: CommissionEntry[];
+  /** Base corrected by an administrator, by charge key. Applies only to months still open; closed months keep what was approved. */
+  baseOverrides?: Record<string, number | undefined>;
 }): { periods: CommissionPeriod[]; entries: CommissionEntry[] } {
   const { portfolio, today } = input;
   const assignments = input.assignments ?? {};
@@ -249,7 +251,9 @@ export function buildCommission(input: {
 
   const entries: CommissionEntry[] = drafts.map(d => {
     const rate = commissionRate(activeOn(d.recipientKey, d.competenceMonth));
-    return { ...d, ratePercent: rate, commissionCents: commissionOf(d.baseCents, rate) };
+    const corrected = input.baseOverrides?.[d.chargeKey];
+    const baseCents = typeof corrected === "number" && corrected >= 0 ? corrected : d.baseCents;
+    return { ...d, baseCents, ratePercent: rate, commissionCents: commissionOf(baseCents, rate) };
   }).concat(reversals);
 
   const periods = new Map<string, CommissionPeriod>();

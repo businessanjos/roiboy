@@ -7318,6 +7318,73 @@ export type Database = {
           },
         ]
       }
+      cr_commission_entry_adjustments: {
+        Row: {
+          account_id: string
+          charge_key: string
+          clinic_name: string
+          competence_month: string
+          created_at: string
+          created_by: string | null
+          created_by_name: string
+          deal_id: string | null
+          id: string
+          new_base_cents: number | null
+          original_base_cents: number
+          previous_base_cents: number
+          reason: string
+          recipient_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          charge_key: string
+          clinic_name: string
+          competence_month: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name: string
+          deal_id?: string | null
+          id?: string
+          new_base_cents?: number | null
+          original_base_cents: number
+          previous_base_cents: number
+          reason: string
+          recipient_name: string
+        }
+        Update: {
+          account_id?: string
+          charge_key?: string
+          clinic_name?: string
+          competence_month?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string
+          deal_id?: string | null
+          id?: string
+          new_base_cents?: number | null
+          original_base_cents?: number
+          previous_base_cents?: number
+          reason?: string
+          recipient_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cr_commission_entry_adjustments_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cr_commission_entry_adjustments_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cr_commission_periods: {
         Row: {
           account_id: string
@@ -32825,9 +32892,17 @@ export type Database = {
       }
       contract_is_mvp: { Args: { _contract_id: string }; Returns: boolean }
       convert_lead_to_client: { Args: { p_lead_id: string }; Returns: string }
+      cr_commission_adjust_entry: {
+        Args: { _base_cents: number; _entry_id: string; _reason: string }
+        Returns: Json
+      }
       cr_commission_apply: {
         Args: { _account_id: string; _entries: Json; _periods: Json }
         Returns: Json
+      }
+      cr_commission_can_adjust: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
       }
       cr_commission_set_status: {
         Args: { _action: string; _note?: string; _period_id: string }

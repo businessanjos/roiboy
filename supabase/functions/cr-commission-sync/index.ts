@@ -42,11 +42,15 @@ Deno.serve(async req => {
     if (portfolio.partial) return reply({ skipped: "partial" });
 
     const dealIds = portfolio.clinics.map(c => c.dealId);
-    const [links, sellers, periods] = await Promise.all([
+    const [links, sellers, periods, adjustments] = await Promise.all([
       admin.from("cr_commission_assignments").select("deal_id,external_seller_id,payment_method").eq("account_id", ROY_ACCOUNT).limit(5000).then(must),
       admin.from("cr_commission_sellers").select("id,name").eq("account_id", ROY_ACCOUNT).limit(1000).then(must),
       admin.from("cr_commission_periods").select("recipient_key,month,status").eq("account_id", ROY_ACCOUNT).in("status", FROZEN).limit(5000).then(must),
+      admin.from("cr_commission_entry_adjustments").select("charge_key,new_base_cents").eq("account_id", ROY_ACCOUNT).order("created_at", { ascending: true }).order("id", { ascending: true }).limit(5000).then(must),
     ]);
+    // The latest correction of each charge wins; a null value means "back to the RykaPay amount".
+    const baseOverrides: Record<string, number | undefined> = {};
+    for (const a of adjustments) baseOverrides[a.charge_key as string] = a.new_base_cents === null ? undefined : Number(a.new_base_cents);
     const dealMethods: Record<string, string | null> = {};
     for (const part of chunks(dealIds)) {
       const rows = must(await admin.from("deal_field_values").select("deal_id,value_text").eq("field_id", PAYMENT_FIELD).eq("account_id", ROY_ACCOUNT).in("deal_id", part));
@@ -77,7 +81,7 @@ Deno.serve(async req => {
     }
 
     const today = payDay(new Date().toISOString()) as string;
-    const result = buildCommission({ portfolio, today, assignments, dealMethods, frozenPeriods, frozenEntries });
+    const result = buildCommission({ portfolio, today, assignments, dealMethods, frozenPeriods, frozenEntries, baseOverrides });
     const { data: applied, error: applyError } = await admin.rpc("cr_commission_apply", {
       _account_id: ROY_ACCOUNT,
       _periods: result.periods.map(p => ({

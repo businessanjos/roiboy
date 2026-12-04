@@ -120,4 +120,15 @@ describe("comissão das assinaturas do CR", () => {
     expect(done.entries).toEqual([expect.objectContaining({ chargeKey: "rykapay:m1:i1:estorno", kind: "estorno", competenceMonth: "2026-12", baseCents: -250000, commissionCents: -7500 })]);
     expect(buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [c])], true), ...args }).entries).toEqual([]);
   });
+
+  it("valor corrigido pelo administrador muda só aquele lançamento em mês aberto; mês fechado não muda", () => {
+    const book = portfolio([clinic("d1", "Ana", [monthly("m1", [inv("i1", "2026-11-10", 250000)])]), clinic("d2", "Ana", [monthly("m2", [inv("i2", "2026-11-12", 250000)])])]);
+    const baseOverrides = { "rykapay:m1:i1": 150000 };
+    const open = buildCommission({ portfolio: book, today: TODAY, baseOverrides });
+    expect(open.entries.map(e => [e.chargeKey, e.baseCents, e.ratePercent, e.commissionCents])).toEqual([["rykapay:m1:i1", 150000, 3, 4500], ["rykapay:m2:i2", 250000, 3, 7500]]);
+    expect(open.periods.find(p => p.month === "2026-11")).toMatchObject({ activeClinics: 2, baseCents: 400000, commissionCents: 12000 });
+    const frozenEntries = buildCommission({ portfolio: book, today: TODAY }).entries;
+    const closed = buildCommission({ portfolio: book, today: TODAY, baseOverrides, frozenPeriods: ["user:Ana|2026-11"], frozenEntries });
+    expect(closed.entries).toEqual([]);
+  });
 });
