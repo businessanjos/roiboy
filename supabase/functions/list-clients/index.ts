@@ -5,6 +5,12 @@ import {
   logApiKeyUsage,
 } from "../_shared/api-key-auth.ts";
 import { pickCurrentRevenue, saoPauloMonth } from "./currentRevenue.ts";
+import {
+  CLOSED_TAB_STATUSES,
+  ONGOING_CONTRACT_STATUSES,
+  isClosedTabFilter,
+  pickClosedTabClientIds,
+} from "./closedContractsTab.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -370,6 +376,29 @@ Deno.serve(async (req) => {
             .map((c) => c.client_id)
         ),
       ];
+
+      if (statusContractClientIds.length === 0) {
+        if (auth.method === "api_key" && auth.apiKeyId) {
+          await logApiKeyUsage(supabase, auth.apiKeyId, req, 200);
+        }
+        return emptyResponse();
+      }
+    } else if (isClosedTabFilter(contractFilter)) {
+      // Aba Cancelados: contrato cancelado sempre aparece; contrato apenas
+      // encerrado não traz quem segue com outro contrato em andamento.
+      const rows: { client_id: string; status: string }[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data } = await supabase
+          .from("client_contracts")
+          .select("client_id, status")
+          .eq("account_id", accountId)
+          .in("status", [...CLOSED_TAB_STATUSES, ...ONGOING_CONTRACT_STATUSES])
+          .order("id")
+          .range(from, from + 999);
+        rows.push(...((data || []) as { client_id: string; status: string }[]));
+        if (!data || data.length < 1000) break;
+      }
+      statusContractClientIds = pickClosedTabClientIds(rows);
 
       if (statusContractClientIds.length === 0) {
         if (auth.method === "api_key" && auth.apiKeyId) {
