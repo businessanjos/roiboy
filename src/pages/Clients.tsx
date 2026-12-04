@@ -1,4 +1,5 @@
 import { filterVisiblePeople, visiblePeopleQuery } from "@/lib/peopleVisibility";
+import { clientFilterProducts } from "@/lib/clients/filterProducts";
 import { formatRevenueMonth } from "@/lib/cs/clientRevenue";
 import { useEffect, useState, useRef } from "react";
 import { usePersistedFilter } from "@/hooks/usePersistedFilter";
@@ -396,6 +397,8 @@ export default function Clients() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  // Opções do filtro de produto: ativos + desativados que algum cliente ainda tem
+  const [filterProducts, setFilterProducts] = useState<Product[]>([]);
   const [newClientData, setNewClientData] = useState<ClientFormData>(getEmptyClientFormData());
   // E-mail digitado mas ainda não confirmado no botão "+"
   const newClientPendingEmailRef = useRef<string>("");
@@ -743,10 +746,25 @@ export default function Clients() {
     const { data, error } = await supabase
       .from("products")
       .select("*")
-      .eq("is_active", true)
       .order("name");
 
-    if (!error) setProducts(data || []);
+    if (error) return;
+    const all = (data || []) as Product[];
+    const active = all.filter((p) => p.is_active);
+    setProducts(active);
+    setFilterProducts(active);
+
+    const inactive = all.filter((p) => !p.is_active);
+    if (inactive.length === 0) return;
+    const checks = await Promise.all(inactive.map(async (p) => {
+      const { count, error: countError } = await supabase
+        .from("client_products")
+        .select("client_id", { count: "exact", head: true })
+        .eq("product_id", p.id)
+        .eq("is_active", true);
+      return !countError && (count ?? 0) > 0 ? p.id : null;
+    }));
+    setFilterProducts(clientFilterProducts(all, checks.filter((id): id is string => !!id)));
   };
 
   const fetchCustomFields = async () => {
@@ -1662,7 +1680,7 @@ export default function Clients() {
                   <SelectContent>
                     <SelectItem value="all">Todos os produtos</SelectItem>
                     <SelectItem value="none">Sem produto</SelectItem>
-                    {products.map(p => (
+                    {filterProducts.map(p => (
                       <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -1881,7 +1899,7 @@ export default function Clients() {
     if (filterRevenueMissing !== "all") chips.push({ key: "rev", label: filterRevenueMissing === "initial" ? "Sem fat. inicial" : filterRevenueMissing === "current" ? "Sem fat. atual" : "Sem faturamento", clear: () => setFilterRevenueMissing("all") });
     if (periodRange) chips.push({ key: "period", label: `Período: ${periodLabel}`, clear: () => { setFilterPeriod("all"); setFilterPeriodStart(""); setFilterPeriodEnd(""); } });
     if (filterClientStatus !== "all") chips.push({ key: "cs", label: filterClientStatus === "active" ? "Status: Ativo" : filterClientStatus === "churn_risk" ? "Risco de churn" : filterClientStatus === "no_contract" ? "Sem contrato" : "Churned", clear: () => setFilterClientStatus("all") });
-    if (filterProduct !== "all") chips.push({ key: "prod", label: products.find((p) => p.id === filterProduct)?.name || "Produto", clear: () => setFilterProduct("all") });
+    if (filterProduct !== "all") chips.push({ key: "prod", label: filterProducts.find((p) => p.id === filterProduct)?.name || "Produto", clear: () => setFilterProduct("all") });
     if (filterRyka !== "all") chips.push({ key: "ryka", label: `Clínica Ryka: ${RYKA_USAGE_OPTIONS.find((o) => o.value === filterRyka)?.label ?? filterRyka}`, clear: () => setFilterRyka("all") });
     if (filterContract !== "all") chips.push({ key: "ct", label: `Contrato: ${({ active: "Ativo", expired: "Expirado", urgent: "30 dias", warning: "60 dias", pending: "Pendente", cancelled: "Cancelado", suspended: "Suspenso", none: "Sem contrato" } as Record<string, string>)[filterContract] ?? filterContract}`, clear: () => setFilterContract("all") });
     if (filterResponsible !== "all") chips.push({ key: "resp", label: filterResponsible === "none" ? "Sem responsável" : teamUsers.find((u) => u.id === filterResponsible)?.name || "Responsável", clear: () => setFilterResponsible("all") });
@@ -2995,7 +3013,7 @@ export default function Clients() {
                 )}
                 {filterProduct !== "all" && (
                   <Badge variant="secondary" className="text-xs gap-1 px-2 py-0.5">
-                    Produto: {products.find(p => p.id === filterProduct)?.name || "..."}
+                    Produto: {filterProducts.find(p => p.id === filterProduct)?.name || "..."}
                     <button onClick={() => setFilterProduct("all")} className="hover:text-destructive">
                       <X className="h-3 w-3" />
                     </button>
