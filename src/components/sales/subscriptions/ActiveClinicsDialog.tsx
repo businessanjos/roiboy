@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CheckCircle2, ChevronRight, Search, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Search, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { formatBRL, type PortfolioActiveClinic } from "@/lib/sales/payPortfolio";
@@ -11,11 +11,17 @@ const initials = (name: string) => {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 };
 
-/** Quem são as clínicas contadas em "Clínicas Ativas"; cada linha abre o negócio no card lateral. */
-export function ActiveClinicsDialog({ open, onOpenChange, clinics, onOpenDeal }: {
+/**
+ * Quem são as clínicas contadas em "Clínicas Ativas" ou, com `overdueOnly`, as contadas em "Em atraso";
+ * cada linha abre o negócio no card lateral.
+ */
+export function ActiveClinicsDialog({ open, onOpenChange, clinics: allClinics, onOpenDeal, overdueOnly }: {
   open: boolean; onOpenChange: (open: boolean) => void; clinics: PortfolioActiveClinic[]; onOpenDeal: (dealId: string) => void;
+  overdueOnly?: boolean;
 }) {
   const [search, setSearch] = useState("");
+  const clinics = useMemo(() => overdueOnly ? allClinics.filter(c => c.overdue) : allClinics, [allClinics, overdueOnly]);
+  const HeaderIcon = overdueOnly ? AlertTriangle : CheckCircle2;
   const shown = useMemo(() => {
     const q = plain(search.trim());
     return q ? clinics.filter(c => plain(`${c.clinic} ${c.seller ?? ""}`).includes(q)) : clinics;
@@ -24,13 +30,13 @@ export function ActiveClinicsDialog({ open, onOpenChange, clinics, onOpenDeal }:
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) setSearch(""); onOpenChange(o); }}>
-      <DialogContent className="flex max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-xl flex-col gap-3 p-4 sm:p-5" data-testid="active-clinics-dialog">
+      <DialogContent className="flex max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-xl flex-col gap-3 p-4 sm:p-5" data-testid={overdueOnly ? "overdue-clinics-dialog" : "active-clinics-dialog"}>
         <DialogHeader className="flex-row items-center gap-3 space-y-0 rounded-lg bg-muted/50 p-3 pr-10 text-left">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary"><CheckCircle2 className="h-5 w-5" strokeWidth={1.5} /></span>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary"><HeaderIcon className="h-5 w-5" strokeWidth={1.5} /></span>
           <div className="min-w-0">
-            <DialogTitle className="text-base">Clínicas ativas</DialogTitle>
+            <DialogTitle className="text-base">{overdueOnly ? "Clínicas em atraso" : "Clínicas ativas"}</DialogTitle>
             <DialogDescription className="text-xs">
-              {clinics.length} {clinics.length === 1 ? "clínica" : "clínicas"} · {formatBRL(totalMrr)} de receita mensal
+              {clinics.length} {clinics.length === 1 ? "clínica" : "clínicas"} · {formatBRL(totalMrr)} {overdueOnly ? "de receita mensal em risco" : "de receita mensal"}
             </DialogDescription>
           </div>
         </DialogHeader>
@@ -70,7 +76,7 @@ export function ActiveClinicsDialog({ open, onOpenChange, clinics, onOpenDeal }:
                     <span className="min-w-0">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-semibold">{c.clinic}</span>
-                        {c.overdue && <Badge variant="outline" className="shrink-0 border-destructive/40 px-1.5 py-0 text-[10px] font-normal text-destructive">Em atraso</Badge>}
+                        {c.overdue && !overdueOnly && <Badge variant="outline" className="shrink-0 border-destructive/40 px-1.5 py-0 text-[10px] font-normal text-destructive">Em atraso</Badge>}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {[c.kind, dayBR(c.since) ? `desde ${dayBR(c.since)}` : null, c.seller || "Sem vendedor"].filter(Boolean).join(" · ")}

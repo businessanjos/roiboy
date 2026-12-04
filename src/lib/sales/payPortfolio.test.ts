@@ -70,6 +70,8 @@ describe("painel de assinaturas (RykaPay)", () => {
     expect(m.health).toMatchObject({ activeClinics: 2, upToDate: 1, rate: 50 });
     expect(m.cancellations.atRisk).toBe(1);
     expect(m.cancellations.atRiskMrrCents).toBe(350000);
+    // A lista aberta pelo clique em "Em atraso" tem de trazer exatamente as clínicas contadas.
+    expect(m.activeList.filter(c => c.overdue).map(c => c.clinic)).toEqual(["D"]);
   });
 
   it("fluxo de caixa usa a data real da cobrança e projeta as mensalidades da assinatura vigente", () => {

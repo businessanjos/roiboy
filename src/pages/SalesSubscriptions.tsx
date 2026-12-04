@@ -28,6 +28,7 @@ export default function SalesSubscriptions() {
   const [periodKey, setPeriodKey] = useState<PeriodKey>("12m");
   const [openDealId, setOpenDealId] = useState<string | null>(null);
   const [activeOpen, setActiveOpen] = useState(false);
+  const [overdueOpen, setOverdueOpen] = useState(false);
   const [pointer, setPointer] = useState(false);
   // Modo TV: desenhado para 1920x1080 e ajustado sozinho ao tamanho real da tela; ?zoom=75 aplica por cima.
   const [fit, setFit] = useState(1);
@@ -243,7 +244,16 @@ export default function SalesSubscriptions() {
                   <HealthDonut rate={metrics.health.rate} />
                   <dl className="min-w-0 flex-1 space-y-3 text-sm">
                     <div><dt className="text-xs text-muted-foreground">Clínicas adimplentes</dt><dd className="text-xl font-bold tabular-nums">{metrics.health.upToDate} de {metrics.health.activeClinics}</dd></div>
-                    <div><dt className="text-xs text-muted-foreground">Em atraso</dt><dd className="text-xl font-bold tabular-nums">{metrics.cancellations.atRisk}</dd></div>
+                    {metrics.cancellations.atRisk > 0 ? (
+                      <button type="button" onClick={() => setOverdueOpen(true)} aria-label="Ver quem está em atraso"
+                        className="-mx-2 block rounded-md px-2 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <span className="block text-xs text-muted-foreground">Em atraso</span>
+                        <span className="block text-xl font-bold tabular-nums">{metrics.cancellations.atRisk}</span>
+                        <span className="block text-xs font-medium text-primary">Ver quem são</span>
+                      </button>
+                    ) : (
+                      <div><dt className="text-xs text-muted-foreground">Em atraso</dt><dd className="text-xl font-bold tabular-nums">{metrics.cancellations.atRisk}</dd></div>
+                    )}
                   </dl>
                 </div>
               } />
@@ -254,7 +264,8 @@ export default function SalesSubscriptions() {
             <IndicatorCard label="Cancelamentos no período" value={metrics.cancellations.inPeriod} description={`${metrics.cancellations.total} no histórico`} icon={XCircle} />
             <IndicatorCard label="MRR perdido" tone={metrics.cancellations.lostMrrCents > 0 ? "loss" : undefined} value={formatBRL(metrics.cancellations.lostMrrCents)} description={`${formatBRL(metrics.cancellations.lostMrrCents * 12)} por ano`} icon={TrendingUp} />
             <IndicatorCard label="Churn do período" value={formatPercent(metrics.cancellations.churn)} description={`Retenção de ${formatPercent(metrics.cancellations.retention)}`} icon={Repeat} />
-            <IndicatorCard label="Em risco (atraso)" value={metrics.cancellations.atRisk} description={`${formatBRL(metrics.cancellations.atRiskMrrCents)} de MRR em risco`} icon={AlertTriangle} />
+            <IndicatorCard label="Em risco (atraso)" value={metrics.cancellations.atRisk} description={`${formatBRL(metrics.cancellations.atRiskMrrCents)} de MRR em risco`} icon={AlertTriangle}
+              onClick={metrics.cancellations.atRisk > 0 ? () => setOverdueOpen(true) : undefined} actionLabel="Ver quem são" />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -287,7 +298,10 @@ export default function SalesSubscriptions() {
       )}
 
       {metrics && (
-        <ActiveClinicsDialog open={activeOpen} onOpenChange={setActiveOpen} clinics={metrics.activeList} onOpenDeal={setOpenDealId} />
+        <>
+          <ActiveClinicsDialog open={activeOpen} onOpenChange={setActiveOpen} clinics={metrics.activeList} onOpenDeal={setOpenDealId} />
+          <ActiveClinicsDialog overdueOnly open={overdueOpen} onOpenChange={setOverdueOpen} clinics={metrics.activeList} onOpenDeal={setOpenDealId} />
+        </>
       )}
       <DealSheetById dealId={openDealId} onClose={() => setOpenDealId(null)} />
     </div>
