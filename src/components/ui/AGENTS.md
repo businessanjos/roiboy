@@ -1,0 +1,2 @@
+# AGENTS.md — src/components/ui
+- Dates are typed everywhere: `DateField` (also behind `<Input type="date">`) is a masked dd/mm/aaaa text field, and `Calendar` in single/range mode shows its own typing row plus month/year dropdowns; both parse through `src/lib/dateInput.ts`. A screen with its own typed field passes `typeable={false}`. Why: reaching an old year by clicking arrows took dozens of clicks, and one parser keeps every screen accepting the same dates.
