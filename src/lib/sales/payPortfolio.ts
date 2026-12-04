@@ -2,11 +2,11 @@
  * Números do painel "Assinaturas" de Vendas. Tudo sai da leitura do RykaPay
  * (PayPortfolio); nenhum valor digitado no ROY entra aqui.
  */
-import { addMonths, annualEnd, cancelDay, isLiveOn, monthEnd, payDay, recurring, startDay } from "../../../supabase/functions/_shared/rykaPayPortfolio";
+import { addMonths, annualEnd, cancelDay, isLiveOn, monthEnd, payDay, receiptDay, recurring, startDay } from "../../../supabase/functions/_shared/rykaPayPortfolio";
 import type { PayPortfolio, PortfolioClinic, PortfolioContract, PortfolioInvoice } from "../../../supabase/functions/_shared/rykaPayPortfolio";
 
 export type { PayPortfolio, PortfolioClinic, PortfolioContract };
-export { addMonths, cancelDay, isLiveOn, payDay };
+export { addMonths, cancelDay, isLiveOn, payDay, receiptDay };
 
 /**
  * Ganhos de CR que ainda pedem ação em "Pagamentos sem dono": sem pagamento localizado

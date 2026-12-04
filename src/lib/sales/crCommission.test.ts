@@ -20,9 +20,26 @@ const many = (seller: string, count: number, prefix = "c") =>
 
 describe("comissão das assinaturas do CR", () => {
   it("faixa do vendedor: 0 a 20 ativos = 3%, 21 a 40 = 4%, 41 ou mais = 5%", () => {
-    expect([0, 20, 21, 40, 41, 90].map(commissionRate)).toEqual([3, 3, 4, 4, 5, 5]);
+    expect([0, 20, 21, 40, 41, 90].map(n => commissionRate(n))).toEqual([3, 3, 4, 4, 5, 5]);
     expect(nextCommissionTier(18)).toEqual({ rate: 4, missing: 3 });
     expect(nextCommissionTier(41)).toBeNull();
+  });
+
+  it("vendedor externo: 0 a 20 ativos = 5%, 21 a 40 = 7%, 41 ou mais = 10%", () => {
+    expect([0, 20, 21, 40, 41, 90].map(n => commissionRate(n, true))).toEqual([5, 5, 7, 7, 10, 10]);
+    expect(nextCommissionTier(18, true)).toEqual({ rate: 7, missing: 3 });
+    const assignments = { b0: { recipient: { id: "x1", name: "Parceira" } } };
+    const { periods, entries } = buildCommission({ portfolio: portfolio(many("Ever", 2, "b")), today: TODAY, assignments });
+    expect(periods.find(p => p.recipientKey === "ext:x1" && p.month === "2026-11")).toMatchObject({ isExternal: true, ratePercent: 5, commissionCents: 12500 });
+    expect(entries.find(e => e.recipientKey === "ext:x1")).toMatchObject({ ratePercent: 5, commissionCents: 12500 });
+    // A venda que ficou com o vendedor da equipe continua na faixa interna.
+    expect(entries.find(e => e.recipientName === "Ever")).toMatchObject({ ratePercent: 3, commissionCents: 7500 });
+  });
+
+  it("cobrança do dia 1º conta no mês registrado pelo pagamento, mesmo sendo noite do dia anterior em Brasília", () => {
+    const late = { id: "p1", amountCents: 250000, dueDate: null, paidAt: "2026-12-01T02:41:12.000Z", situation: "pago" };
+    const { entries } = buildCommission({ portfolio: portfolio([clinic("d1", "Ana", [monthly("m1", [late], { startedOn: "2026-10-01" })])]), today: TODAY });
+    expect(entries.map(e => [e.competenceMonth, e.paidOn])).toEqual([["2026-12", "2026-12-01"]]);
   });
 
   it("cada vendedor tem a própria faixa e a taxa vale para tudo o que recebeu no mês", () => {
@@ -94,7 +111,7 @@ describe("comissão das assinaturas do CR", () => {
     const ever = periods.find(p => p.recipientKey === "user:Ever" && p.month === "2026-11")!;
     const ext = periods.find(p => p.recipientKey === "ext:x1" && p.month === "2026-11")!;
     expect(ever).toMatchObject({ activeClinics: 20, ratePercent: 3, baseCents: 20 * 250000 });
-    expect(ext).toMatchObject({ isExternal: true, recipientName: "Parceiro Sul", activeClinics: 1, ratePercent: 3, baseCents: 250000 });
+    expect(ext).toMatchObject({ isExternal: true, recipientName: "Parceiro Sul", activeClinics: 1, ratePercent: 5, baseCents: 250000 });
   });
 
   it("não duplica lançamentos e não recalcula mês aprovado; o que chega depois entra no mês seguinte", () => {

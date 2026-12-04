@@ -1,6 +1,6 @@
 // Commission on Clínica Ryka subscription receipts (Vendas > Assinaturas > Comissões).
 // Pure: shared by the `cr-commission-sync` edge function and by the ROY presentation/tests.
-import { addMonths, isLiveOn, monthEnd, payDay, type PayPortfolio, type PortfolioClinic, type PortfolioContract } from "./rykaPayPortfolio.ts";
+import { addMonths, isLiveOn, monthEnd, payDay, receiptDay, type PayPortfolio, type PortfolioClinic, type PortfolioContract } from "./rykaPayPortfolio.ts";
 
 /** Months before this one are kept as archive (read-only, out of the amounts to pay). */
 export const CR_COMMISSION_START = "2026-11";
@@ -10,13 +10,21 @@ export const CR_COMMISSION_TIERS = [
   { from: 21, to: 40, rate: 4 },
   { from: 41, to: null as number | null, rate: 5 },
 ];
-export function commissionRate(activeClinics: number): number {
+/** External sellers (payment-only names) use the same clinic ranges with their own rates. */
+export const CR_EXTERNAL_COMMISSION_TIERS = [
+  { from: 0, to: 20, rate: 5 },
+  { from: 21, to: 40, rate: 7 },
+  { from: 41, to: null as number | null, rate: 10 },
+];
+export const commissionTiers = (external = false) => external ? CR_EXTERNAL_COMMISSION_TIERS : CR_COMMISSION_TIERS;
+export function commissionRate(activeClinics: number, external = false): number {
   const n = Math.max(0, Math.floor(activeClinics));
-  return (CR_COMMISSION_TIERS.find(t => n >= t.from && (t.to === null || n <= t.to)) ?? CR_COMMISSION_TIERS[0]).rate;
+  const tiers = commissionTiers(external);
+  return (tiers.find(t => n >= t.from && (t.to === null || n <= t.to)) ?? tiers[0]).rate;
 }
 /** Next tier and how many active clinics are missing to reach it; null at the top tier. */
-export function nextCommissionTier(activeClinics: number): { rate: number; missing: number } | null {
-  const next = CR_COMMISSION_TIERS.find(t => t.from > Math.max(0, Math.floor(activeClinics)));
+export function nextCommissionTier(activeClinics: number, external = false): { rate: number; missing: number } | null {
+  const next = commissionTiers(external).find(t => t.from > Math.max(0, Math.floor(activeClinics)));
   return next ? { rate: next.rate, missing: next.from - Math.max(0, Math.floor(activeClinics)) } : null;
 }
 
@@ -87,12 +95,12 @@ const periodId = (recipientKey: string, month: string) => `${recipientKey}|${mon
 const contractPrefix = (c: PortfolioContract) => `${c.source}:${c.id}:`;
 
 /**
- * Paid charges of a contract, oldest first, with the day each one counts on.
+ * Paid charges of a contract, oldest first, with the day each one counts on (the provider's recorded day).
  * A sale split on the card is marked paid in full on the purchase day: each instalment then counts on its own due date.
  */
 function paidCharges(contract: PortfolioContract) {
   const paid = contract.invoices
-    .flatMap(f => { const paidDay = f.situation === "pago" ? payDay(f.paidAt) ?? payDay(f.dueDate) : null; return paidDay ? [{ f, paidDay }] : []; })
+    .flatMap(f => { const paidDay = f.situation === "pago" ? receiptDay(f.paidAt) ?? payDay(f.dueDate) : null; return paidDay ? [{ f, paidDay }] : []; })
     .sort((a, b) => a.paidDay.localeCompare(b.paidDay));
   const sameDay = new Map<string, number>();
   for (const { paidDay } of paid) sameDay.set(paidDay, (sameDay.get(paidDay) ?? 0) + 1);
@@ -250,7 +258,7 @@ export function buildCommission(input: {
   };
 
   const entries: CommissionEntry[] = drafts.map(d => {
-    const rate = commissionRate(activeOn(d.recipientKey, d.competenceMonth));
+    const rate = commissionRate(activeOn(d.recipientKey, d.competenceMonth), d.isExternal);
     const corrected = input.baseOverrides?.[d.chargeKey];
     const baseCents = typeof corrected === "number" && corrected >= 0 ? corrected : d.baseCents;
     return { ...d, baseCents, ratePercent: rate, commissionCents: commissionOf(baseCents, rate) };
@@ -265,7 +273,7 @@ export function buildCommission(input: {
       const active = activeOn(recipientKey, month);
       p = {
         recipientKey, recipientName: who.name, isExternal: who.external, month, activeClinics: active,
-        ratePercent: commissionRate(active), baseCents: 0, commissionCents: 0,
+        ratePercent: commissionRate(active, who.external), baseCents: 0, commissionCents: 0,
         status: month < CR_COMMISSION_START ? "arquivado" : "em_apuracao",
       };
       periods.set(id, p);

@@ -172,6 +172,17 @@ export function portfolioContractFromStripe(rawStripe: unknown, onlyId?: string)
   };
 }
 
+/**
+ * Receipt day as the payment provider records it (UTC calendar day of the charge).
+ * A monthly charge billed on the 1st late at night in Brasília still belongs to that month's instalment.
+ */
+export function receiptDay(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : null;
+}
+
 /** Day in São Paulo (yyyy-MM-dd): competence follows the real charge date. */
 export function payDay(value: string | null | undefined): string | null {
   if (!value) return null;

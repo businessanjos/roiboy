@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Archive, BadgeCheck, Banknote, ChevronDown, CircleDollarSign, Download, Hourglass, Loader2, Receipt, Search, ShieldCheck, SlidersHorizontal, Users, Wallet, X } from "lucide-react";
-import { COMMISSION_METHODS, CR_COMMISSION_TIERS, listInstallments, nextCommissionTier, type CommissionMethod } from "../../../../../supabase/functions/_shared/crCommission";
+import { COMMISSION_METHODS, CR_COMMISSION_TIERS, CR_EXTERNAL_COMMISSION_TIERS, listInstallments, nextCommissionTier, type CommissionMethod } from "../../../../../supabase/functions/_shared/crCommission";
 import { addMonths, formatBRL, monthLabel, monthLongLabel, type PayPortfolio } from "@/lib/sales/payPortfolio";
 import {
   COMMISSION_METHOD_LABEL, CR_COMMISSION_START, STATUS_LABEL, STATUS_ORDER, assignmentMap, byMethod, commissionTotals, filterEntries, filterInstallments, filterPeriods,
@@ -45,9 +45,11 @@ const ACTION_TEXT: Record<CommissionAction, { title: string; confirm: string; do
   reconcile: { title: "Conciliar o pagamento", confirm: "Conciliar", done: "Pagamento conciliado." },
 };
 
+const tierText = (tiers: typeof CR_COMMISSION_TIERS) => tiers.map(t => `${t.from}${t.to === null ? " ou mais" : ` a ${t.to}`} = ${t.rate}%`).join(" · ");
+
 /** Barra de quanto falta para a próxima faixa de comissão. */
-function TierProgress({ active, rate }: { active: number; rate: number }) {
-  const next = nextCommissionTier(active);
+function TierProgress({ active, rate, external }: { active: number; rate: number; external?: boolean }) {
+  const next = nextCommissionTier(active, external);
   const goal = next ? active + next.missing : active;
   return (
     <div className="min-w-[9rem]">
@@ -274,7 +276,7 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
                           </div>
                         </td>
                         <td className="px-3 py-3 text-right tabular-nums">{row.latest.active_clinics}</td>
-                        <td className="px-3 py-3"><TierProgress active={row.latest.active_clinics} rate={row.latest.rate_percent} /></td>
+                        <td className="px-3 py-3"><TierProgress active={row.latest.active_clinics} rate={row.latest.rate_percent} external={row.external} /></td>
                         <td className="px-3 py-3 text-right tabular-nums">{formatBRL(row.baseCents)}</td>
                         <td className="px-3 py-3 text-right font-semibold tabular-nums">{formatBRL(row.commissionCents)}</td>
                         <td className="px-3 py-3">{single ? <StatusBadge status={single.status} /> : <span className="text-xs text-muted-foreground">{row.periods.length} {row.periods.length === 1 ? "mês" : "meses"}</span>}</td>
@@ -287,7 +289,7 @@ export function CommissionTab({ portfolio, today, onOpenDeal, onReadPay }: {
             </div>
           )}
           <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-            Faixas por clínicas ativas do vendedor: {CR_COMMISSION_TIERS.map(t => `${t.from}${t.to === null ? " ou mais" : ` a ${t.to}`} = ${t.rate}%`).join(" · ")}. A taxa vale para tudo o que ele recebeu no mês.
+            Faixas por clínicas ativas do vendedor: {tierText(CR_COMMISSION_TIERS)}. Vendedor externo: {tierText(CR_EXTERNAL_COMMISSION_TIERS)}. A taxa vale para tudo o que ele recebeu no mês.
             {canManage && !oneMonth && " Escolha um mês para aprovar ou pagar."}
           </p>
         </CardContent>

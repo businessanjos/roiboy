@@ -1,17 +1,6 @@
-import { payDay, type PayPortfolio } from '@/lib/sales/payPortfolio';
+import { payDay, receiptDay, type PayPortfolio } from '@/lib/sales/payPortfolio';
 import { isHiddenTechnicalPerson } from '@/lib/peopleVisibility';
 import type { RankingPoint } from './companyRanking';
-
-/**
- * Receipt month as the payment provider records it (UTC calendar day of the charge).
- * A charge billed on the 1st late at night in Brasília still belongs to that month's installment.
- */
-function receiptDay(value: string | null | undefined): string | null {
-  if (!value) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : null;
-}
 
 /** Cash received in the selected month from recurring sales won before that month. */
 export function rankingRecurringValue(row: Pick<RankingPoint, 'sellerIds'>, snapshot: PayPortfolio | null | undefined, endDate?: string): number | null {
