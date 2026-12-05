@@ -1,3 +1,8 @@
+## MCP: totais do período inteiro
+- [x] Resumos de 12 ferramentas calculados no banco com o acesso do usuário; `limit` corta só a lista, com total_no_periodo, devolvidos, truncado, proximo_offset e offset. sales_deals ganhou date_field e somente_resumo.
+- [x] 25 testes passaram (limit=1 x limit máximo, paginação sem repetição, acesso por setor e funil); manifesto regenerado com nomes e parâmetros antigos iguais.
+- [ ] Publicar para o conector passar a servir a versão nova e conferir pelo conector real: depende da autorização do Everton.
+
 ## Ajustes de Assinaturas e modo TV
 - [x] Atualizar automaticamente a cada 10 minutos, sem indicação de tempo desde a última leitura; cache preservado e intervalo verificado em teste.
 - [x] Aplicar identidade visual ROY e separar ícones dos valores no modo TV; 14 testes passaram e tela autenticada conferida sem alterar dados reais.

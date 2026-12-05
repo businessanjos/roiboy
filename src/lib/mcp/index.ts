@@ -19,9 +19,9 @@ const projectRef = import.meta.env.VITE_SUPABASE_PROJECT_ID ?? "project-ref-unse
 export default defineMcp({
   name: "roy-eternum",
   title: "ROY ETERNUM",
-  version: "1.0.0",
+  version: "1.1.0",
   instructions:
-    "Ferramentas de análise de todas as áreas do ROY ETERNUM: vendas, telefonia, RoyZapp, clientes e contratos, Customer Success, financeiro, RH, marketing, eventos, produtos, tarefas e auditoria gerencial. Todas são estritamente somente leitura, usam a identidade do usuário conectado e respeitam RLS, conta e acesso setorial. Não solicite dados fora da permissão do usuário. Datas no formato YYYY-MM-DD.",
+    "Ferramentas de análise de todas as áreas do ROY ETERNUM: vendas, telefonia, RoyZapp, clientes e contratos, Customer Success, financeiro, RH, marketing, eventos, produtos, tarefas e auditoria gerencial. Todas são estritamente somente leitura, usam a identidade do usuário conectado e respeitam RLS, conta e acesso setorial. Não solicite dados fora da permissão do usuário. Datas no formato YYYY-MM-DD. Os resumos e totais são calculados no banco sobre o período/filtro inteiro; o limit corta apenas as listas, e cada resposta informa total_no_periodo, devolvidos, truncado e proximo_offset (use offset para a próxima página). Para vendas fechadas em um período, use sales_deals com date_field=won_at e status=won.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated",

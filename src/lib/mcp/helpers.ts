@@ -72,3 +72,38 @@ export function secondsToHuman(total: number): string {
   const sec = s % 60;
   return h > 0 ? `${h}h ${m}m ${sec}s` : m > 0 ? `${m}m ${sec}s` : `${sec}s`;
 }
+
+/** Chama uma função de resumo do banco (count/sum/group by sobre o filtro inteiro). */
+export async function rpcSummary(
+  supabase: any,
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, any>> {
+  const { data, error } = await supabase.rpc(fn, args);
+  failIf(error);
+  return (data ?? {}) as Record<string, any>;
+}
+
+export const num = (value: unknown): number => Number(value ?? 0);
+
+/**
+ * Campos padrão de corte da lista. `listed=false` = a lista não foi pedida
+ * (ex.: somente_resumo), então nada foi devolvido nem cortado.
+ */
+export function pageInfo(total: number, returned: number, offset: number, listed = true) {
+  if (!listed) return { total_no_periodo: total, devolvidos: 0, truncado: false, proximo_offset: null };
+  const next = offset + returned;
+  const truncado = returned > 0 && next < total;
+  return {
+    total_no_periodo: total,
+    devolvidos: returned,
+    truncado,
+    proximo_offset: truncado ? next : null,
+  };
+}
+
+export const OFFSET_DESCRIPTION =
+  "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0.";
+
+export const TOTALS_NOTE =
+  " Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).";

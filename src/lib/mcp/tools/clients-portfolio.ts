@@ -1,13 +1,13 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
-import { failIf, jsonResult, requireSector } from "../helpers";
+import { failIf, jsonResult, num, pageInfo, requireSector, rpcSummary } from "../helpers";
 import { applyInternalClientExclusion, fetchInternalClientIds } from "@/lib/internalClientsCore";
 
 export default defineTool({
   name: "clients_portfolio",
   title: "Carteira de clientes e contratos",
   description:
-    "Analisa clientes, contratos, produtos, vencimentos e renovações da carteira de CS permitida ao usuário. Suporta paginação (offset) e modo resumo para analisar a base inteira.",
+    "Analisa clientes, contratos, produtos, vencimentos e renovações da carteira de CS permitida ao usuário. Suporta paginação (offset) e modo resumo para analisar a base inteira. clientes_total, clientes_por_status e contratos_base_filtrada valem para a base filtrada inteira, calculados no banco; a lista de clientes pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset) e os campos terminados em _nesta_pagina cobrem só a página devolvida.",
   inputSchema: {
     status: z.enum(["active", "paused", "churn_risk", "churned", "no_contract", "all"]).describe("Status do cliente."),
     search: z.string().nullable().describe("Busca pelo nome do cliente ou empresa; null para todos."),
@@ -39,6 +39,20 @@ export default defineTool({
     failIf(countResult.error);
     const totalClientes = countResult.count ?? 0;
 
+    // Contratos de todos os clientes do filtro (não só os da página), somados no banco.
+    const contractsSummary = await rpcSummary(supabase, "mcp_clients_contracts_summary", {
+      p_status: status,
+      p_search: search || null,
+      p_exclude: internalIds.length ? internalIds : null,
+      p_expiring_before: expiring_before ?? null,
+    });
+    const contratosBaseFiltrada = {
+      contratos: num(contractsSummary.contratos),
+      contratos_ativos: num(contractsSummary.contratos_ativos),
+      valor_contratos: num(contractsSummary.valor_contratos),
+      valor_contratos_ativos: num(contractsSummary.valor_contratos_ativos),
+    };
+
     // Contagem por status para a visão macro.
     const statusCounts: Record<string, number> = {};
     if (summary_only || offset === 0) {
@@ -68,7 +82,9 @@ export default defineTool({
           clientes_total: totalClientes,
           clientes_por_status: statusCounts,
           contratos_ativos: contractsCount.count ?? 0,
+          contratos_base_filtrada: contratosBaseFiltrada,
         },
+        ...pageInfo(totalClientes, 0, 0, false),
         paginacao: {
           modo: "summary_only",
           proximo_passo: `Chame novamente com summary_only=false, limit=1000 e offset=0, depois offset=1000, 2000... até cobrir ${totalClientes} clientes.`,
@@ -133,7 +149,9 @@ export default defineTool({
         contratos_nesta_pagina: contracts.length,
         contratos_ativos_nesta_pagina: contracts.filter((c) => c.status === "active").length,
         valor_contratos_nesta_pagina: contracts.reduce((sum, c) => sum + Number(c.value ?? 0), 0),
+        contratos_base_filtrada: contratosBaseFiltrada,
       },
+      ...pageInfo(totalClientes, rows.length, offset),
       paginacao: {
         offset,
         limit,

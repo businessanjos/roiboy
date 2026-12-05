@@ -12,14 +12,14 @@
   "mcp": {
     "server": {
       "name": "roy-eternum",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "title": "ROY ETERNUM"
     },
     "tools": [
       {
         "name": "telephony_calls",
         "title": "Ligações 3C Plus",
-        "description": "Lista e resume as ligações da 3C Plus (volume, duração, status, qualificação) por período, vendedor, campanha ou telefone.",
+        "description": "Lista e resume as ligações da 3C Plus (volume, duração, status, qualificação) por período, vendedor, campanha ou telefone. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -63,7 +63,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500,
-              "description": "Quantidade máxima de ligações detalhadas retornadas (ex.: 100)."
+              "description": "Quantidade máxima de ligações detalhadas retornadas (ex.: 100). Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -82,7 +87,7 @@
       {
         "name": "sales_deals",
         "title": "Negócios do pipeline",
-        "description": "Lista negócios do pipeline comercial com estágio, valor, responsável, status (aberto/ganho/perdido) e motivo de perda, com resumo agregado.",
+        "description": "Lista negócios do pipeline comercial com estágio, valor, responsável, status (aberto/ganho/perdido) e motivo de perda, com resumo agregado e por estágio. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset). O período filtra por date_field (padrão created_at = data de criação). Para \"vendas do período\" use normalmente date_field=won_at com status=won. Use somente_resumo=true quando só precisar dos números (não devolve a lista nem contatos).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -96,14 +101,14 @@
                 "string",
                 "null"
               ],
-              "description": "Data inicial de criação (YYYY-MM-DD). null = sem limite."
+              "description": "Data inicial do período, no campo escolhido em date_field (YYYY-MM-DD). null = sem limite."
             },
             "end_date": {
               "type": [
                 "string",
                 "null"
               ],
-              "description": "Data final de criação (YYYY-MM-DD). null = sem limite."
+              "description": "Data final do período, no campo escolhido em date_field (YYYY-MM-DD). null = sem limite."
             },
             "status": {
               "type": "string",
@@ -126,7 +131,26 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500,
-              "description": "Máximo de negócios retornados (ex.: 100)."
+              "description": "Máximo de negócios retornados na lista (ex.: 100). Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
+            },
+            "date_field": {
+              "type": "string",
+              "enum": [
+                "created_at",
+                "won_at",
+                "lost_at",
+                "stage_changed_at"
+              ],
+              "description": "Opcional. Campo de data usado pelo período: created_at (padrão, criação), won_at (data do ganho), lost_at (data da perda) ou stage_changed_at (última mudança de estágio)."
+            },
+            "somente_resumo": {
+              "type": "boolean",
+              "description": "Opcional (padrão false). true = devolve só resumo, por_estagio e totais, sem a lista de negócios nem e-mail/telefone."
             }
           },
           "required": [
@@ -144,7 +168,7 @@
       {
         "name": "sales_goals_commissions",
         "title": "Metas e comissões",
-        "description": "Retorna metas comerciais do período e os lançamentos de comissão por negócio (valor, percentual, status de aprovação e pagamento).",
+        "description": "Retorna metas comerciais do período e os lançamentos de comissão por negócio (valor, percentual, status de aprovação e pagamento). Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset). Cada lista tem seu próprio corte em paginacao.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -173,7 +197,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500,
-              "description": "Máximo de registros por bloco (ex.: 200)."
+              "description": "Máximo de registros por bloco (ex.: 200). Não afeta os totais."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -191,7 +220,7 @@
       {
         "name": "zapp_conversations",
         "title": "Conversas do RoyZapp",
-        "description": "Lista conversas do RoyZapp (WhatsApp) com contato, setor, última mensagem e volume, filtrando por período ou busca.",
+        "description": "Lista conversas do RoyZapp (WhatsApp) com contato, setor, última mensagem e volume, filtrando por período ou busca. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -229,7 +258,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200,
-              "description": "Máximo de conversas retornadas (ex.: 50)."
+              "description": "Máximo de conversas retornadas (ex.: 50). Não afeta o total."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -247,7 +281,7 @@
       {
         "name": "zapp_messages",
         "title": "Mensagens de uma conversa",
-        "description": "Retorna as mensagens de uma conversa do RoyZapp (texto e transcrição de áudio) em ordem cronológica, para análise de atendimento.",
+        "description": "Retorna as mensagens de uma conversa do RoyZapp (texto e transcrição de áudio) em ordem cronológica, para análise de atendimento. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -279,7 +313,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500,
-              "description": "Máximo de mensagens retornadas (ex.: 200)."
+              "description": "Máximo de mensagens retornadas (ex.: 200). Não afeta os totais."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -296,7 +335,7 @@
       {
         "name": "clients_portfolio",
         "title": "Carteira de clientes e contratos",
-        "description": "Analisa clientes, contratos, produtos, vencimentos e renovações da carteira de CS permitida ao usuário. Suporta paginação (offset) e modo resumo para analisar a base inteira.",
+        "description": "Analisa clientes, contratos, produtos, vencimentos e renovações da carteira de CS permitida ao usuário. Suporta paginação (offset) e modo resumo para analisar a base inteira. clientes_total, clientes_por_status e contratos_base_filtrada valem para a base filtrada inteira, calculados no banco; a lista de clientes pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset) e os campos terminados em _nesta_pagina cobrem só a página devolvida.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -368,7 +407,7 @@
       {
         "name": "client_success_activity",
         "title": "Atividades de Customer Success",
-        "description": "Resume check-ins e acompanhamentos de clientes por período, canal e tipo, dentro do acesso de Operações.",
+        "description": "Resume check-ins e acompanhamentos de clientes por período, canal e tipo, dentro do acesso de Operações. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset). Cada lista tem seu próprio corte em paginacao.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -401,7 +440,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 300,
-              "description": "Máximo de registros de cada tipo."
+              "description": "Máximo de registros de cada tipo. Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -418,7 +462,7 @@
       {
         "name": "financial_overview",
         "title": "Visão financeira",
-        "description": "Analisa fluxo de caixa, contas a pagar e receber e inadimplência sem expor anexos, dados bancários ou credenciais.",
+        "description": "Analisa fluxo de caixa, contas a pagar e receber e inadimplência sem expor anexos, dados bancários ou credenciais. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -464,7 +508,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 300,
-              "description": "Máximo de lançamentos detalhados."
+              "description": "Máximo de lançamentos detalhados. Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -483,7 +532,7 @@
       {
         "name": "hr_overview",
         "title": "Indicadores de RH",
-        "description": "Retorna quadro de pessoas, admissões, desligamentos e férias sem salários, documentos ou dados pessoais sensíveis.",
+        "description": "Retorna quadro de pessoas, admissões, desligamentos e férias sem salários, documentos ou dados pessoais sensíveis. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset). Cada lista tem seu próprio corte em paginacao.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -516,7 +565,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 300,
-              "description": "Máximo de registros por bloco."
+              "description": "Máximo de registros por bloco. Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -533,7 +587,7 @@
       {
         "name": "marketing_overview",
         "title": "Projetos e conteúdo de Marketing",
-        "description": "Analisa projetos, tarefas e calendário de conteúdo de Marketing dentro das permissões do usuário.",
+        "description": "Analisa projetos, tarefas e calendário de conteúdo de Marketing dentro das permissões do usuário. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset). Cada lista tem seu próprio corte em paginacao.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -561,7 +615,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 300,
-              "description": "Máximo de registros por bloco."
+              "description": "Máximo de registros por bloco. Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -578,7 +637,7 @@
       {
         "name": "events_overview",
         "title": "Visão de eventos",
-        "description": "Analisa agenda, confirmações, presença, capacidade, orçamento e custos dos eventos permitidos ao usuário.",
+        "description": "Analisa agenda, confirmações, presença, capacidade, orçamento e custos dos eventos permitidos ao usuário. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -606,7 +665,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200,
-              "description": "Máximo de eventos retornados."
+              "description": "Máximo de eventos retornados. Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [
@@ -623,7 +687,7 @@
       {
         "name": "tasks_overview",
         "title": "Atividades e pendências",
-        "description": "Lista e resume atividades internas permitidas ao usuário, com responsáveis, prazos, prioridades e vínculos.",
+        "description": "Lista e resume atividades internas permitidas ao usuário, com responsáveis, prazos, prioridades e vínculos. Os totais e resumos valem para o período/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -674,7 +738,12 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 300,
-              "description": "Máximo de atividades."
+              "description": "Máximo de atividades na lista. Não afeta o resumo."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Opcional. Quantos itens pular para buscar a próxima página (use o proximo_offset da resposta anterior). Padrão 0."
             }
           },
           "required": [

@@ -1,0 +1,6 @@
+# AGENTS.md — src/lib/mcp
+
+- Every total, sum, rate or group in a tool result is computed in the database over the whole filter: sums and group-bys through the `mcp_*_summary` functions (SECURITY INVOKER, sector-gated), plain counts through `count: "exact"` on the same filter builder as the list. `limit`/`offset` only cut the list, and the result carries `total_no_periodo`, `devolvidos`, `truncado`, `proximo_offset` from `pageInfo` (per block under `paginacao` when a tool returns several lists). Why: agents read the summary as the whole period, so a page-based summary gives wrong business numbers.
+- List queries end with `.order("id")` after the date order and use `.range`. Why: offset pages must not repeat or skip rows when dates tie.
+- Existing tool names, parameters and result keys never change; new parameters are `.optional()` with the old behaviour as default. Why: connected clients must keep working without reconnecting.
+- A filter change in a tool is made in the list query and in its summary function together, and `__tests__/periodSummaries.pglite.test.ts` runs the real handlers over PGlite to prove limit=1 and the maximum limit give the same summary. Why: the two paths must never diverge.

@@ -503,55 +503,80 @@ function secondsToHuman(total) {
   const sec = s % 60;
   return h > 0 ? `${h}h ${m}m ${sec}s` : m > 0 ? `${m}m ${sec}s` : `${sec}s`;
 }
+async function rpcSummary(supabase, fn, args) {
+  const { data, error } = await supabase.rpc(fn, args);
+  failIf(error);
+  return data ?? {};
+}
+var num = (value) => Number(value ?? 0);
+function pageInfo(total, returned, offset, listed = true) {
+  if (!listed) return { total_no_periodo: total, devolvidos: 0, truncado: false, proximo_offset: null };
+  const next = offset + returned;
+  const truncado = returned > 0 && next < total;
+  return {
+    total_no_periodo: total,
+    devolvidos: returned,
+    truncado,
+    proximo_offset: truncado ? next : null
+  };
+}
+var OFFSET_DESCRIPTION = "Opcional. Quantos itens pular para buscar a pr\xF3xima p\xE1gina (use o proximo_offset da resposta anterior). Padr\xE3o 0.";
+var TOTALS_NOTE = " Os totais e resumos valem para o per\xEDodo/filtro inteiro, calculados no banco; a lista pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset).";
 
 // src/lib/mcp/tools/telephony-calls.ts
 var telephony_calls_default = defineTool({
   name: "telephony_calls",
   title: "Liga\xE7\xF5es 3C Plus",
-  description: "Lista e resume as liga\xE7\xF5es da 3C Plus (volume, dura\xE7\xE3o, status, qualifica\xE7\xE3o) por per\xEDodo, vendedor, campanha ou telefone.",
+  description: "Lista e resume as liga\xE7\xF5es da 3C Plus (volume, dura\xE7\xE3o, status, qualifica\xE7\xE3o) por per\xEDodo, vendedor, campanha ou telefone." + TOTALS_NOTE,
   inputSchema: {
     start_date: z.string().describe("In\xEDcio do per\xEDodo (YYYY-MM-DD)."),
     end_date: z.string().describe("Fim do per\xEDodo (YYYY-MM-DD)."),
     agent_name: z.string().nullable().describe("Filtra por nome do vendedor/agente (busca parcial). Use null para todos."),
     campaign_name: z.string().nullable().describe("Filtra por campanha (busca parcial). Use null para todas."),
     direction: z.enum(["inbound", "outbound", "all"]).describe("Dire\xE7\xE3o das liga\xE7\xF5es."),
-    limit: z.number().int().min(1).max(500).describe("Quantidade m\xE1xima de liga\xE7\xF5es detalhadas retornadas (ex.: 100).")
+    limit: z.number().int().min(1).max(500).describe("Quantidade m\xE1xima de liga\xE7\xF5es detalhadas retornadas (ex.: 100). N\xE3o afeta o resumo."),
+    offset: z.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, agent_name, campaign_name, direction, limit }, ctx) => {
+  handler: async ({ start_date, end_date, agent_name, campaign_name, direction, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "vendas");
+    const from = offset ?? 0;
+    const startIso = toIso(start_date);
+    const endIso = toIso(end_date, true);
+    const summary = await rpcSummary(supabase, "mcp_telephony_calls_summary", {
+      p_start: startIso,
+      p_end: endIso,
+      p_agent: agent_name || null,
+      p_campaign: campaign_name || null,
+      p_direction: direction
+    });
     let query = supabase.from("threecplus_call_logs").select(
       "id, agent_name, agent_email, call_type, direction, phone, contact_name, campaign_name, status, qualification_name, duration_seconds, wait_seconds, acw_seconds, started_at, connected_at, ended_at"
-    ).gte("started_at", toIso(start_date)).lte("started_at", toIso(end_date, true)).order("started_at", { ascending: false }).limit(limit);
+    ).gte("started_at", startIso).lte("started_at", endIso).order("started_at", { ascending: false }).order("id", { ascending: false }).range(from, from + limit - 1);
     if (agent_name) query = query.ilike("agent_name", `%${agent_name}%`);
     if (campaign_name) query = query.ilike("campaign_name", `%${campaign_name}%`);
     if (direction !== "all") query = query.eq("direction", direction);
     const { data, error } = await query;
     failIf(error);
     const calls = data ?? [];
-    const connected = calls.filter((c) => !!c.connected_at);
-    const totalDuration = calls.reduce((acc, c) => acc + (c.duration_seconds ?? 0), 0);
-    const byAgent = /* @__PURE__ */ new Map();
-    for (const c of calls) {
-      const key = c.agent_name ?? "Sem agente";
-      const row = byAgent.get(key) ?? { ligacoes: 0, atendidas: 0, duracao_segundos: 0 };
-      row.ligacoes += 1;
-      if (c.connected_at) row.atendidas += 1;
-      row.duracao_segundos += c.duration_seconds ?? 0;
-      byAgent.set(key, row);
-    }
+    const total = num(summary.total);
+    const atendidas = num(summary.atendidas);
+    const totalDuration = num(summary.duracao_segundos);
+    const page = pageInfo(total, calls.length, from);
+    const porVendedor = summary.por_vendedor ?? [];
     return jsonResult({
       periodo: { inicio: start_date, fim: end_date },
       resumo: {
-        total_ligacoes: calls.length,
-        atendidas: connected.length,
-        taxa_atendimento_pct: calls.length ? Math.round(connected.length / calls.length * 1e3) / 10 : 0,
+        total_ligacoes: total,
+        atendidas,
+        taxa_atendimento_pct: total ? Math.round(atendidas / total * 1e3) / 10 : 0,
         tempo_total: secondsToHuman(totalDuration),
-        duracao_media_segundos: connected.length ? Math.round(totalDuration / connected.length) : 0
+        duracao_media_segundos: atendidas ? Math.round(totalDuration / atendidas) : 0
       },
-      por_vendedor: [...byAgent.entries()].map(([vendedor, v]) => ({ vendedor, ...v, tempo_total: secondsToHuman(v.duracao_segundos) })).sort((a, b) => b.ligacoes - a.ligacoes),
+      por_vendedor: porVendedor.map((v) => ({ ...v, tempo_total: secondsToHuman(num(v.duracao_segundos)) })),
+      ...page,
       ligacoes: calls,
-      observacao: calls.length === limit ? `Resultado truncado em ${limit} liga\xE7\xF5es. Reduza o per\xEDodo ou filtre por vendedor para uma vis\xE3o completa.` : null
+      observacao: page.truncado ? `Lista cortada: ${calls.length} de ${total} liga\xE7\xF5es. O resumo e por_vendedor j\xE1 consideram todas; para as demais, chame de novo com offset=${page.proximo_offset}.` : null
     });
   }
 });
@@ -562,52 +587,63 @@ import { z as z2 } from "npm:zod@^3.25.76";
 var sales_deals_default = defineTool2({
   name: "sales_deals",
   title: "Neg\xF3cios do pipeline",
-  description: "Lista neg\xF3cios do pipeline comercial com est\xE1gio, valor, respons\xE1vel, status (aberto/ganho/perdido) e motivo de perda, com resumo agregado.",
+  description: "Lista neg\xF3cios do pipeline comercial com est\xE1gio, valor, respons\xE1vel, status (aberto/ganho/perdido) e motivo de perda, com resumo agregado e por est\xE1gio." + TOTALS_NOTE + ' O per\xEDodo filtra por date_field (padr\xE3o created_at = data de cria\xE7\xE3o). Para "vendas do per\xEDodo" use normalmente date_field=won_at com status=won. Use somente_resumo=true quando s\xF3 precisar dos n\xFAmeros (n\xE3o devolve a lista nem contatos).',
   inputSchema: {
-    start_date: z2.string().nullable().describe("Data inicial de cria\xE7\xE3o (YYYY-MM-DD). null = sem limite."),
-    end_date: z2.string().nullable().describe("Data final de cria\xE7\xE3o (YYYY-MM-DD). null = sem limite."),
+    start_date: z2.string().nullable().describe("Data inicial do per\xEDodo, no campo escolhido em date_field (YYYY-MM-DD). null = sem limite."),
+    end_date: z2.string().nullable().describe("Data final do per\xEDodo, no campo escolhido em date_field (YYYY-MM-DD). null = sem limite."),
     status: z2.enum(["open", "won", "lost", "all"]).describe("Status dos neg\xF3cios."),
     search: z2.string().nullable().describe("Busca parcial no t\xEDtulo ou nome do contato. null = sem busca."),
-    limit: z2.number().int().min(1).max(500).describe("M\xE1ximo de neg\xF3cios retornados (ex.: 100).")
+    limit: z2.number().int().min(1).max(500).describe("M\xE1ximo de neg\xF3cios retornados na lista (ex.: 100). N\xE3o afeta o resumo."),
+    offset: z2.number().int().min(0).optional().describe(OFFSET_DESCRIPTION),
+    date_field: z2.enum(["created_at", "won_at", "lost_at", "stage_changed_at"]).optional().describe(
+      "Opcional. Campo de data usado pelo per\xEDodo: created_at (padr\xE3o, cria\xE7\xE3o), won_at (data do ganho), lost_at (data da perda) ou stage_changed_at (\xFAltima mudan\xE7a de est\xE1gio)."
+    ),
+    somente_resumo: z2.boolean().optional().describe("Opcional (padr\xE3o false). true = devolve s\xF3 resumo, por_estagio e totais, sem a lista de neg\xF3cios nem e-mail/telefone.")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, status, search, limit }, ctx) => {
+  handler: async ({ start_date, end_date, status, search, limit, offset, date_field, somente_resumo }, ctx) => {
     const supabase = await requireSector(ctx, "vendas");
-    let query = supabase.from("deals").select(
-      "id, title, status, value, entry_value, received_value, contact_name, contact_email, contact_phone, source, is_renewal, probability, expected_close_date, won_at, lost_at, lost_reason, loss_notes, stage_changed_at, created_at, updated_at, stage_id, pipeline_id, responsible_user_id, sdr_user_id, client_id, deal_stages(name), pipelines(name)"
-    ).is("deleted_at", null).order("created_at", { ascending: false }).limit(limit);
+    const dateField = date_field ?? "created_at";
+    const from = offset ?? 0;
     const startIso = toIso(start_date);
     const endIso = toIso(end_date, true);
-    if (startIso) query = query.gte("created_at", startIso);
-    if (endIso) query = query.lte("created_at", endIso);
-    if (status !== "all") query = query.eq("status", status);
-    if (search) query = query.or(`title.ilike.%${search}%,contact_name.ilike.%${search}%`);
-    const { data, error } = await query;
-    failIf(error);
-    const deals = data ?? [];
-    const sum = (rows) => rows.reduce((acc, d) => acc + Number(d.value ?? 0), 0);
-    const won = deals.filter((d) => d.status === "won");
-    const lost = deals.filter((d) => d.status === "lost");
-    const byStage = /* @__PURE__ */ new Map();
-    for (const d of deals) {
-      const key = d.deal_stages?.name ?? "Sem est\xE1gio";
-      const row = byStage.get(key) ?? { negocios: 0, valor: 0 };
-      row.negocios += 1;
-      row.valor += Number(d.value ?? 0);
-      byStage.set(key, row);
+    const summary = await rpcSummary(supabase, "mcp_sales_deals_summary", {
+      p_start: startIso ?? null,
+      p_end: endIso ?? null,
+      p_status: status,
+      p_search: search || null,
+      p_date_field: dateField
+    });
+    let deals = [];
+    if (!somente_resumo) {
+      let query = supabase.from("deals").select(
+        "id, title, status, value, entry_value, received_value, contact_name, contact_email, contact_phone, source, is_renewal, probability, expected_close_date, won_at, lost_at, lost_reason, loss_notes, stage_changed_at, created_at, updated_at, stage_id, pipeline_id, responsible_user_id, sdr_user_id, client_id, deal_stages(name), pipelines(name)"
+      ).is("deleted_at", null).order(dateField, { ascending: false, nullsFirst: false }).order("id", { ascending: false }).range(from, from + limit - 1);
+      if (startIso) query = query.gte(dateField, startIso);
+      if (endIso) query = query.lte(dateField, endIso);
+      if (status !== "all") query = query.eq("status", status);
+      if (search) query = query.or(`title.ilike.%${search}%,contact_name.ilike.%${search}%`);
+      const { data, error } = await query;
+      failIf(error);
+      deals = data ?? [];
     }
+    const ganhos = num(summary.ganhos);
+    const perdidos = num(summary.perdidos);
+    const total = num(summary.total);
     return jsonResult({
       resumo: {
-        total: deals.length,
-        ganhos: won.length,
-        perdidos: lost.length,
-        abertos: deals.filter((d) => d.status !== "won" && d.status !== "lost").length,
-        valor_total: sum(deals),
-        valor_ganho: sum(won),
-        taxa_conversao_pct: won.length + lost.length > 0 ? Math.round(won.length / (won.length + lost.length) * 1e3) / 10 : 0
+        total,
+        ganhos,
+        perdidos,
+        abertos: num(summary.abertos),
+        valor_total: num(summary.valor_total),
+        valor_ganho: num(summary.valor_ganho),
+        taxa_conversao_pct: ganhos + perdidos > 0 ? Math.round(ganhos / (ganhos + perdidos) * 1e3) / 10 : 0
       },
-      por_estagio: [...byStage.entries()].map(([estagio, v]) => ({ estagio, ...v })),
-      negocios: deals
+      por_estagio: summary.por_estagio ?? [],
+      filtro_data: dateField,
+      ...pageInfo(total, deals.length, from, !somente_resumo),
+      ...somente_resumo ? {} : { negocios: deals }
     });
   }
 });
@@ -618,42 +654,56 @@ import { z as z3 } from "npm:zod@^3.25.76";
 var sales_goals_commissions_default = defineTool3({
   name: "sales_goals_commissions",
   title: "Metas e comiss\xF5es",
-  description: "Retorna metas comerciais do per\xEDodo e os lan\xE7amentos de comiss\xE3o por neg\xF3cio (valor, percentual, status de aprova\xE7\xE3o e pagamento).",
+  description: "Retorna metas comerciais do per\xEDodo e os lan\xE7amentos de comiss\xE3o por neg\xF3cio (valor, percentual, status de aprova\xE7\xE3o e pagamento)." + TOTALS_NOTE + " Cada lista tem seu pr\xF3prio corte em paginacao.",
   inputSchema: {
     start_date: z3.string().describe("In\xEDcio do per\xEDodo (YYYY-MM-DD)."),
     end_date: z3.string().describe("Fim do per\xEDodo (YYYY-MM-DD)."),
     include_goals: z3.boolean().describe("Incluir metas de vendas do per\xEDodo."),
     include_commissions: z3.boolean().describe("Incluir lan\xE7amentos de comiss\xE3o do per\xEDodo."),
-    limit: z3.number().int().min(1).max(500).describe("M\xE1ximo de registros por bloco (ex.: 200).")
+    limit: z3.number().int().min(1).max(500).describe("M\xE1ximo de registros por bloco (ex.: 200). N\xE3o afeta os totais."),
+    offset: z3.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, include_goals, include_commissions, limit }, ctx) => {
+  handler: async ({ start_date, end_date, include_goals, include_commissions, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "vendas");
+    const from = offset ?? 0;
     const startIso = toIso(start_date);
     const endIso = toIso(end_date, true);
     const payload = { periodo: { inicio: start_date, fim: end_date } };
+    const paginacao = {};
+    const summary = include_goals || include_commissions ? await rpcSummary(supabase, "mcp_sales_goals_commissions_summary", {
+      p_start: start_date,
+      p_end: end_date,
+      p_start_ts: startIso,
+      p_end_ts: endIso
+    }) : {};
     if (include_goals) {
-      const { data, error } = await supabase.from("sales_goals").select("id, client_id, goal_amount, currency, period_start, period_end, created_at").gte("period_end", start_date).lte("period_start", end_date).order("period_start", { ascending: false }).limit(limit);
+      const { data, error } = await supabase.from("sales_goals").select("id, client_id, goal_amount, currency, period_start, period_end, created_at").gte("period_end", start_date).lte("period_start", end_date).order("period_start", { ascending: false }).order("id", { ascending: false }).range(from, from + limit - 1);
       failIf(error);
       const metas = data ?? [];
       payload.metas = metas;
-      payload.metas_total = metas.reduce((acc, g) => acc + Number(g.goal_amount ?? 0), 0);
+      payload.metas_total = num(summary.metas_total);
+      paginacao.metas = pageInfo(num(summary.metas), metas.length, from);
     }
     if (include_commissions) {
       const { data, error } = await supabase.from("commission_deal_entries").select(
         "id, deal_id, deal_title, client_name, deal_value, commission_percent, commission_total, commission_released, commission_pending, commission_status, payment_status, payment_method, approval_status, paid_at, released_at, period_id, plan_id, created_at"
-      ).gte("created_at", startIso).lte("created_at", endIso).order("created_at", { ascending: false }).limit(limit);
+      ).gte("created_at", startIso).lte("created_at", endIso).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + limit - 1);
       failIf(error);
       const entradas = data ?? [];
+      const c = summary.comissoes ?? {};
       payload.comissoes = entradas;
       payload.comissoes_resumo = {
-        lancamentos: entradas.length,
-        total: entradas.reduce((a, e) => a + Number(e.commission_total ?? 0), 0),
-        liberado: entradas.reduce((a, e) => a + Number(e.commission_released ?? 0), 0),
-        pendente: entradas.reduce((a, e) => a + Number(e.commission_pending ?? 0), 0),
-        valor_negocios: entradas.reduce((a, e) => a + Number(e.deal_value ?? 0), 0)
+        lancamentos: num(c.lancamentos),
+        total: num(c.total),
+        liberado: num(c.liberado),
+        pendente: num(c.pendente),
+        valor_negocios: num(c.valor_negocios)
       };
+      paginacao.comissoes = pageInfo(num(c.lancamentos), entradas.length, from);
     }
+    payload.truncado = Object.values(paginacao).some((p) => p.truncado);
+    payload.paginacao = paginacao;
     return jsonResult(payload);
   }
 });
@@ -664,29 +714,34 @@ import { z as z4 } from "npm:zod@^3.25.76";
 var zapp_conversations_default = defineTool4({
   name: "zapp_conversations",
   title: "Conversas do RoyZapp",
-  description: "Lista conversas do RoyZapp (WhatsApp) com contato, setor, \xFAltima mensagem e volume, filtrando por per\xEDodo ou busca.",
+  description: "Lista conversas do RoyZapp (WhatsApp) com contato, setor, \xFAltima mensagem e volume, filtrando por per\xEDodo ou busca." + TOTALS_NOTE,
   inputSchema: {
     start_date: z4.string().nullable().describe("Data inicial da \xFAltima mensagem (YYYY-MM-DD). null = sem limite."),
     end_date: z4.string().nullable().describe("Data final da \xFAltima mensagem (YYYY-MM-DD). null = sem limite."),
     search: z4.string().nullable().describe("Busca parcial por nome do contato ou telefone. null = sem busca."),
     include_groups: z4.boolean().describe("Incluir grupos al\xE9m de conversas individuais."),
-    limit: z4.number().int().min(1).max(200).describe("M\xE1ximo de conversas retornadas (ex.: 50).")
+    limit: z4.number().int().min(1).max(200).describe("M\xE1ximo de conversas retornadas (ex.: 50). N\xE3o afeta o total."),
+    offset: z4.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, search, include_groups, limit }, ctx) => {
+  handler: async ({ start_date, end_date, search, include_groups, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "royzapp");
+    const from = offset ?? 0;
     let query = supabase.from("zapp_conversations").select(
-      "id, contact_name, phone_e164, channel, sector_id, client_id, deal_id, lead_id, is_group, unread_count, last_message_at, last_message_preview, created_at"
-    ).order("last_message_at", { ascending: false, nullsFirst: false }).limit(limit);
+      "id, contact_name, phone_e164, channel, sector_id, client_id, deal_id, lead_id, is_group, unread_count, last_message_at, last_message_preview, created_at",
+      { count: "exact" }
+    ).order("last_message_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).range(from, from + limit - 1);
     const startIso = toIso(start_date);
     const endIso = toIso(end_date, true);
     if (startIso) query = query.gte("last_message_at", startIso);
     if (endIso) query = query.lte("last_message_at", endIso);
     if (!include_groups) query = query.eq("is_group", false);
     if (search) query = query.or(`contact_name.ilike.%${search}%,phone_e164.ilike.%${search}%`);
-    const { data, error } = await query;
+    const { data, error, count } = await query;
     failIf(error);
-    return jsonResult({ total: data?.length ?? 0, conversas: data ?? [] });
+    const conversas = data ?? [];
+    const total = count ?? conversas.length;
+    return jsonResult({ total, ...pageInfo(total, conversas.length, from), conversas });
   }
 });
 
@@ -696,31 +751,48 @@ import { z as z5 } from "npm:zod@^3.25.76";
 var zapp_messages_default = defineTool5({
   name: "zapp_messages",
   title: "Mensagens de uma conversa",
-  description: "Retorna as mensagens de uma conversa do RoyZapp (texto e transcri\xE7\xE3o de \xE1udio) em ordem cronol\xF3gica, para an\xE1lise de atendimento.",
+  description: "Retorna as mensagens de uma conversa do RoyZapp (texto e transcri\xE7\xE3o de \xE1udio) em ordem cronol\xF3gica, para an\xE1lise de atendimento." + TOTALS_NOTE,
   inputSchema: {
     conversation_id: z5.string().uuid().describe("ID da conversa (obtido em zapp_conversations)."),
     start_date: z5.string().nullable().describe("Data inicial (YYYY-MM-DD). null = sem limite."),
     end_date: z5.string().nullable().describe("Data final (YYYY-MM-DD). null = sem limite."),
-    limit: z5.number().int().min(1).max(500).describe("M\xE1ximo de mensagens retornadas (ex.: 200).")
+    limit: z5.number().int().min(1).max(500).describe("M\xE1ximo de mensagens retornadas (ex.: 200). N\xE3o afeta os totais."),
+    offset: z5.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ conversation_id, start_date, end_date, limit }, ctx) => {
+  handler: async ({ conversation_id, start_date, end_date, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "royzapp");
-    let query = supabase.from("zapp_messages").select(
-      "id, direction, content, transcription, message_type, media_type, sender_name, sender_phone, sender_user_id, delivery_status, sent_at"
-    ).eq("zapp_conversation_id", conversation_id).is("deleted_at", null).order("sent_at", { ascending: true }).limit(limit);
+    const from = offset ?? 0;
     const startIso = toIso(start_date);
     const endIso = toIso(end_date, true);
-    if (startIso) query = query.gte("sent_at", startIso);
-    if (endIso) query = query.lte("sent_at", endIso);
-    const { data, error } = await query;
-    failIf(error);
-    const msgs = data ?? [];
+    const filtered = (query) => {
+      let q = query.eq("zapp_conversation_id", conversation_id).is("deleted_at", null);
+      if (startIso) q = q.gte("sent_at", startIso);
+      if (endIso) q = q.lte("sent_at", endIso);
+      return q;
+    };
+    const countDirection = (direction) => filtered(supabase.from("zapp_messages").select("id", { count: "exact", head: true })).eq("direction", direction);
+    const [listResult, inboundResult, outboundResult] = await Promise.all([
+      filtered(
+        supabase.from("zapp_messages").select(
+          "id, direction, content, transcription, message_type, media_type, sender_name, sender_phone, sender_user_id, delivery_status, sent_at",
+          { count: "exact" }
+        )
+      ).order("sent_at", { ascending: true }).order("id", { ascending: true }).range(from, from + limit - 1),
+      countDirection("inbound"),
+      countDirection("outbound")
+    ]);
+    failIf(listResult.error);
+    failIf(inboundResult.error);
+    failIf(outboundResult.error);
+    const msgs = listResult.data ?? [];
+    const total = listResult.count ?? msgs.length;
     return jsonResult({
       conversation_id,
-      total: msgs.length,
-      recebidas: msgs.filter((m) => m.direction === "inbound").length,
-      enviadas: msgs.filter((m) => m.direction === "outbound").length,
+      total,
+      recebidas: inboundResult.count ?? 0,
+      enviadas: outboundResult.count ?? 0,
+      ...pageInfo(total, msgs.length, from),
       mensagens: msgs
     });
   }
@@ -848,7 +920,7 @@ function applyInternalClientExclusion(query, ids) {
 var clients_portfolio_default = defineTool6({
   name: "clients_portfolio",
   title: "Carteira de clientes e contratos",
-  description: "Analisa clientes, contratos, produtos, vencimentos e renova\xE7\xF5es da carteira de CS permitida ao usu\xE1rio. Suporta pagina\xE7\xE3o (offset) e modo resumo para analisar a base inteira.",
+  description: "Analisa clientes, contratos, produtos, vencimentos e renova\xE7\xF5es da carteira de CS permitida ao usu\xE1rio. Suporta pagina\xE7\xE3o (offset) e modo resumo para analisar a base inteira. clientes_total, clientes_por_status e contratos_base_filtrada valem para a base filtrada inteira, calculados no banco; a lista de clientes pode vir cortada pelo limit (veja truncado, total_no_periodo e proximo_offset) e os campos terminados em _nesta_pagina cobrem s\xF3 a p\xE1gina devolvida.",
   inputSchema: {
     status: z6.enum(["active", "paused", "churn_risk", "churned", "no_contract", "all"]).describe("Status do cliente."),
     search: z6.string().nullable().describe("Busca pelo nome do cliente ou empresa; null para todos."),
@@ -873,6 +945,18 @@ var clients_portfolio_default = defineTool6({
     );
     failIf(countResult.error);
     const totalClientes = countResult.count ?? 0;
+    const contractsSummary = await rpcSummary(supabase, "mcp_clients_contracts_summary", {
+      p_status: status,
+      p_search: search || null,
+      p_exclude: internalIds.length ? internalIds : null,
+      p_expiring_before: expiring_before ?? null
+    });
+    const contratosBaseFiltrada = {
+      contratos: num(contractsSummary.contratos),
+      contratos_ativos: num(contractsSummary.contratos_ativos),
+      valor_contratos: num(contractsSummary.valor_contratos),
+      valor_contratos_ativos: num(contractsSummary.valor_contratos_ativos)
+    };
     const statusCounts = {};
     if (summary_only || offset === 0) {
       const statuses = ["active", "paused", "churn_risk", "churned", "no_contract"];
@@ -896,8 +980,10 @@ var clients_portfolio_default = defineTool6({
         resumo: {
           clientes_total: totalClientes,
           clientes_por_status: statusCounts,
-          contratos_ativos: contractsCount.count ?? 0
+          contratos_ativos: contractsCount.count ?? 0,
+          contratos_base_filtrada: contratosBaseFiltrada
         },
+        ...pageInfo(totalClientes, 0, 0, false),
         paginacao: {
           modo: "summary_only",
           proximo_passo: `Chame novamente com summary_only=false, limit=1000 e offset=0, depois offset=1000, 2000... at\xE9 cobrir ${totalClientes} clientes.`
@@ -943,8 +1029,10 @@ var clients_portfolio_default = defineTool6({
         clientes_por_status: offset === 0 ? statusCounts : void 0,
         contratos_nesta_pagina: contracts.length,
         contratos_ativos_nesta_pagina: contracts.filter((c) => c.status === "active").length,
-        valor_contratos_nesta_pagina: contracts.reduce((sum, c) => sum + Number(c.value ?? 0), 0)
+        valor_contratos_nesta_pagina: contracts.reduce((sum, c) => sum + Number(c.value ?? 0), 0),
+        contratos_base_filtrada: contratosBaseFiltrada
       },
+      ...pageInfo(totalClientes, rows.length, offset),
       paginacao: {
         offset,
         limit,
@@ -963,37 +1051,52 @@ import { z as z7 } from "npm:zod@^3.25.76";
 var client_success_activity_default = defineTool7({
   name: "client_success_activity",
   title: "Atividades de Customer Success",
-  description: "Resume check-ins e acompanhamentos de clientes por per\xEDodo, canal e tipo, dentro do acesso de Opera\xE7\xF5es.",
+  description: "Resume check-ins e acompanhamentos de clientes por per\xEDodo, canal e tipo, dentro do acesso de Opera\xE7\xF5es." + TOTALS_NOTE + " Cada lista tem seu pr\xF3prio corte em paginacao.",
   inputSchema: {
     start_date: z7.string().describe("In\xEDcio do per\xEDodo (YYYY-MM-DD)."),
     end_date: z7.string().describe("Fim do per\xEDodo (YYYY-MM-DD)."),
     client_id: z7.string().uuid().nullable().describe("Cliente espec\xEDfico; null para toda a carteira permitida."),
-    limit: z7.number().int().min(1).max(300).describe("M\xE1ximo de registros de cada tipo.")
+    limit: z7.number().int().min(1).max(300).describe("M\xE1ximo de registros de cada tipo. N\xE3o afeta o resumo."),
+    offset: z7.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, client_id, limit }, ctx) => {
+  handler: async ({ start_date, end_date, client_id, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "operacoes");
+    const from = offset ?? 0;
     const start = toIso(start_date) ?? start_date;
     const end = toIso(end_date, true) ?? end_date;
-    let checkinsQuery = supabase.from("client_checkins").select("id, client_id, user_id, happened_at, initiated_by, channel, kind, summary, source, message_count").gte("happened_at", start).lte("happened_at", end).order("happened_at", { ascending: false }).limit(limit);
-    let followupsQuery = supabase.from("client_followups").select("id, client_id, user_id, type, title, content, created_at").gte("created_at", start).lte("created_at", end).order("created_at", { ascending: false }).limit(limit);
+    let checkinsQuery = supabase.from("client_checkins").select("id, client_id, user_id, happened_at, initiated_by, channel, kind, summary, source, message_count").gte("happened_at", start).lte("happened_at", end).order("happened_at", { ascending: false }).order("id", { ascending: false }).range(from, from + limit - 1);
+    let followupsQuery = supabase.from("client_followups").select("id, client_id, user_id, type, title, content, created_at").gte("created_at", start).lte("created_at", end).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + limit - 1);
     if (client_id) {
       checkinsQuery = checkinsQuery.eq("client_id", client_id);
       followupsQuery = followupsQuery.eq("client_id", client_id);
     }
-    const [checkinsResult, followupsResult] = await Promise.all([checkinsQuery, followupsQuery]);
+    const [summary, checkinsResult, followupsResult] = await Promise.all([
+      rpcSummary(supabase, "mcp_cs_activity_summary", { p_start: start, p_end: end, p_client: client_id ?? null }),
+      checkinsQuery,
+      followupsQuery
+    ]);
     failIf(checkinsResult.error);
     failIf(followupsResult.error);
     const checkins = checkinsResult.data ?? [];
     const followups = followupsResult.data ?? [];
-    const porCanal = /* @__PURE__ */ new Map();
-    checkins.forEach((row) => porCanal.set(row.channel ?? "n\xE3o informado", (porCanal.get(row.channel ?? "n\xE3o informado") ?? 0) + 1));
+    const paginacao = {
+      checkins: pageInfo(num(summary.checkins), checkins.length, from),
+      acompanhamentos: pageInfo(num(summary.acompanhamentos), followups.length, from)
+    };
+    const truncado = paginacao.checkins.truncado || paginacao.acompanhamentos.truncado;
     return jsonResult({
       periodo: { inicio: start_date, fim: end_date },
-      resumo: { checkins: checkins.length, acompanhamentos: followups.length, por_canal: Object.fromEntries(porCanal) },
+      resumo: {
+        checkins: num(summary.checkins),
+        acompanhamentos: num(summary.acompanhamentos),
+        por_canal: summary.por_canal ?? {}
+      },
+      truncado,
+      paginacao,
       checkins,
       acompanhamentos: followups,
-      observacao: checkins.length === limit || followups.length === limit ? "Resultado limitado; reduza o per\xEDodo ou informe um cliente." : null
+      observacao: truncado ? "Listas cortadas pelo limit; o resumo j\xE1 considera o per\xEDodo inteiro. Use offset (ver paginacao) para as pr\xF3ximas p\xE1ginas." : null
     });
   }
 });
@@ -1004,41 +1107,46 @@ import { z as z8 } from "npm:zod@^3.25.76";
 var financial_overview_default = defineTool8({
   name: "financial_overview",
   title: "Vis\xE3o financeira",
-  description: "Analisa fluxo de caixa, contas a pagar e receber e inadimpl\xEAncia sem expor anexos, dados banc\xE1rios ou credenciais.",
+  description: "Analisa fluxo de caixa, contas a pagar e receber e inadimpl\xEAncia sem expor anexos, dados banc\xE1rios ou credenciais." + TOTALS_NOTE,
   inputSchema: {
     start_date: z8.string().describe("In\xEDcio do per\xEDodo por vencimento (YYYY-MM-DD)."),
     end_date: z8.string().describe("Fim do per\xEDodo por vencimento (YYYY-MM-DD)."),
     entry_type: z8.enum(["receivable", "payable", "all"]).describe("Tipo de lan\xE7amento."),
     status: z8.enum(["pending", "paid", "overdue", "partially_paid", "cancelled", "all"]).describe("Status financeiro."),
     include_entries: z8.boolean().describe("Incluir lista resumida dos lan\xE7amentos."),
-    limit: z8.number().int().min(1).max(300).describe("M\xE1ximo de lan\xE7amentos detalhados.")
+    limit: z8.number().int().min(1).max(300).describe("M\xE1ximo de lan\xE7amentos detalhados. N\xE3o afeta o resumo."),
+    offset: z8.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, entry_type, status, include_entries, limit }, ctx) => {
+  handler: async ({ start_date, end_date, entry_type, status, include_entries, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "financeiro");
-    let query = supabase.from("financial_entries").select("id, entry_type, description, amount, currency, due_date, payment_date, status, category_id, client_id, supplier_id, installment_number, total_installments, is_conciliated").gte("due_date", start_date).lte("due_date", end_date).order("due_date").limit(limit);
-    if (entry_type !== "all") query = query.eq("entry_type", entry_type);
-    if (status !== "all") query = query.eq("status", status);
-    const { data, error } = await query;
-    failIf(error);
-    const entries = data ?? [];
-    const total = (rows) => rows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
-    const receivables = entries.filter((row) => row.entry_type === "receivable");
-    const payables = entries.filter((row) => row.entry_type === "payable");
-    const byStatus = /* @__PURE__ */ new Map();
-    entries.forEach((row) => {
-      const key = row.status ?? "n\xE3o informado";
-      const current = byStatus.get(key) ?? { quantidade: 0, valor: 0 };
-      current.quantidade += 1;
-      current.valor += Number(row.amount ?? 0);
-      byStatus.set(key, current);
+    const from = offset ?? 0;
+    const summary = await rpcSummary(supabase, "mcp_financial_summary", {
+      p_start: start_date,
+      p_end: end_date,
+      p_entry_type: entry_type,
+      p_status: status
     });
+    let entries = [];
+    if (include_entries) {
+      let query = supabase.from("financial_entries").select("id, entry_type, description, amount, currency, due_date, payment_date, status, category_id, client_id, supplier_id, installment_number, total_installments, is_conciliated").gte("due_date", start_date).lte("due_date", end_date).order("due_date").order("id").range(from, from + limit - 1);
+      if (entry_type !== "all") query = query.eq("entry_type", entry_type);
+      if (status !== "all") query = query.eq("status", status);
+      const { data, error } = await query;
+      failIf(error);
+      entries = data ?? [];
+    }
+    const total = num(summary.lancamentos);
+    const aReceber = num(summary.a_receber);
+    const aPagar = num(summary.a_pagar);
+    const page = pageInfo(total, entries.length, from, include_entries);
     return jsonResult({
       periodo: { inicio: start_date, fim: end_date },
-      resumo: { lancamentos: entries.length, a_receber: total(receivables), a_pagar: total(payables), saldo_previsto: total(receivables) - total(payables), conciliados: entries.filter((e) => e.is_conciliated).length },
-      por_status: [...byStatus.entries()].map(([nome, values]) => ({ status: nome, ...values })),
+      resumo: { lancamentos: total, a_receber: aReceber, a_pagar: aPagar, saldo_previsto: aReceber - aPagar, conciliados: num(summary.conciliados) },
+      por_status: summary.por_status ?? [],
+      ...page,
       lancamentos: include_entries ? entries : void 0,
-      observacao: entries.length === limit ? `An\xE1lise limitada aos primeiros ${limit} lan\xE7amentos do filtro.` : null
+      observacao: page.truncado ? `Lista cortada: ${entries.length} de ${total} lan\xE7amentos. O resumo j\xE1 considera todos; para os demais, chame de novo com offset=${page.proximo_offset}.` : null
     });
   }
 });
@@ -1049,38 +1157,58 @@ import { z as z9 } from "npm:zod@^3.25.76";
 var hr_overview_default = defineTool9({
   name: "hr_overview",
   title: "Indicadores de RH",
-  description: "Retorna quadro de pessoas, admiss\xF5es, desligamentos e f\xE9rias sem sal\xE1rios, documentos ou dados pessoais sens\xEDveis.",
+  description: "Retorna quadro de pessoas, admiss\xF5es, desligamentos e f\xE9rias sem sal\xE1rios, documentos ou dados pessoais sens\xEDveis." + TOTALS_NOTE + " Cada lista tem seu pr\xF3prio corte em paginacao.",
   inputSchema: {
     status: z9.enum(["active", "inactive", "all"]).describe("Status dos colaboradores."),
     department: z9.string().nullable().describe("Departamento exato; null para todos."),
     include_people: z9.boolean().describe("Incluir lista profissional resumida de colaboradores."),
-    limit: z9.number().int().min(1).max(300).describe("M\xE1ximo de registros por bloco.")
+    limit: z9.number().int().min(1).max(300).describe("M\xE1ximo de registros por bloco. N\xE3o afeta o resumo."),
+    offset: z9.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ status, department, include_people, limit }, ctx) => {
+  handler: async ({ status, department, include_people, limit, offset }, ctx) => {
     const supabase = await requireRhAccess(ctx);
-    let peopleQuery = supabase.from("hr_collaborators").select("id, full_name, department, position, hire_date, termination_date, employment_type, status, work_model, unit").order("full_name").limit(limit);
+    const from = offset ?? 0;
+    const to = from + limit - 1;
+    let peopleQuery = supabase.from("hr_collaborators").select("id, full_name, department, position, hire_date, termination_date, employment_type, status, work_model, unit").order("full_name").order("id").range(from, to);
     if (status !== "all") peopleQuery = peopleQuery.eq("status", status);
     if (department) peopleQuery = peopleQuery.eq("department", department);
-    const [peopleResult, vacationsResult, admissionsResult, offboardingsResult] = await Promise.all([
-      peopleQuery,
-      supabase.from("hr_vacation_requests").select("id, collaborator_id, request_type, start_date, end_date, days_count, status").order("start_date", { ascending: false }).limit(limit),
-      supabase.from("hr_admissions").select("id, candidate_name, position_title, department, contract_type, start_date, stage, admitted_at").order("start_date", { ascending: false }).limit(limit),
-      supabase.from("hr_offboardings").select("id, collaborator_id, termination_type, last_day_worked, termination_date, notice_type, stage, will_replace, completed_at").order("termination_date", { ascending: false }).limit(limit)
+    const [summary, peopleResult, vacationsResult, admissionsResult, offboardingsResult] = await Promise.all([
+      rpcSummary(supabase, "mcp_hr_summary", { p_status: status, p_department: department || null }),
+      include_people ? peopleQuery : Promise.resolve({ data: [], error: null }),
+      supabase.from("hr_vacation_requests").select("id, collaborator_id, request_type, start_date, end_date, days_count, status").order("start_date", { ascending: false }).order("id", { ascending: false }).range(from, to),
+      supabase.from("hr_admissions").select("id, candidate_name, position_title, department, contract_type, start_date, stage, admitted_at").order("start_date", { ascending: false }).order("id", { ascending: false }).range(from, to),
+      supabase.from("hr_offboardings").select("id, collaborator_id, termination_type, last_day_worked, termination_date, notice_type, stage, will_replace, completed_at").order("termination_date", { ascending: false }).order("id", { ascending: false }).range(from, to)
     ]);
     failIf(peopleResult.error);
     failIf(vacationsResult.error);
     failIf(admissionsResult.error);
     failIf(offboardingsResult.error);
     const people = peopleResult.data ?? [];
-    const departments = /* @__PURE__ */ new Map();
-    people.forEach((person) => departments.set(person.department ?? "N\xE3o informado", (departments.get(person.department ?? "N\xE3o informado") ?? 0) + 1));
+    const vacations = vacationsResult.data ?? [];
+    const admissions = admissionsResult.data ?? [];
+    const offboardings = offboardingsResult.data ?? [];
+    const paginacao = {
+      colaboradores: pageInfo(num(summary.colaboradores), people.length, from, include_people),
+      ferias: pageInfo(num(summary.ferias), vacations.length, from),
+      admissoes: pageInfo(num(summary.admissoes), admissions.length, from),
+      desligamentos: pageInfo(num(summary.desligamentos), offboardings.length, from)
+    };
     return jsonResult({
-      resumo: { colaboradores: people.length, ativos: people.filter((p) => p.status === "active").length, por_departamento: Object.fromEntries(departments), ferias: vacationsResult.data?.length ?? 0, admissoes: admissionsResult.data?.length ?? 0, desligamentos: offboardingsResult.data?.length ?? 0 },
+      resumo: {
+        colaboradores: num(summary.colaboradores),
+        ativos: num(summary.ativos),
+        por_departamento: summary.por_departamento ?? {},
+        ferias: num(summary.ferias),
+        admissoes: num(summary.admissoes),
+        desligamentos: num(summary.desligamentos)
+      },
+      truncado: Object.values(paginacao).some((p) => p.truncado),
+      paginacao,
       colaboradores: include_people ? people : void 0,
-      ferias: vacationsResult.data ?? [],
-      admissoes: admissionsResult.data ?? [],
-      desligamentos: offboardingsResult.data ?? [],
+      ferias: vacations,
+      admissoes: admissions,
+      desligamentos: offboardings,
       privacidade: "Sal\xE1rios, documentos, CPF, RG, endere\xE7o, dados m\xE9dicos e contatos pessoais n\xE3o s\xE3o disponibilizados."
     });
   }
@@ -1092,22 +1220,26 @@ import { z as z10 } from "npm:zod@^3.25.76";
 var marketing_overview_default = defineTool10({
   name: "marketing_overview",
   title: "Projetos e conte\xFAdo de Marketing",
-  description: "Analisa projetos, tarefas e calend\xE1rio de conte\xFAdo de Marketing dentro das permiss\xF5es do usu\xE1rio.",
+  description: "Analisa projetos, tarefas e calend\xE1rio de conte\xFAdo de Marketing dentro das permiss\xF5es do usu\xE1rio." + TOTALS_NOTE + " Cada lista tem seu pr\xF3prio corte em paginacao.",
   inputSchema: {
     start_date: z10.string().describe("In\xEDcio do per\xEDodo (YYYY-MM-DD)."),
     end_date: z10.string().describe("Fim do per\xEDodo (YYYY-MM-DD)."),
     project_status: z10.string().nullable().describe("Status de projeto; null para todos."),
-    limit: z10.number().int().min(1).max(300).describe("M\xE1ximo de registros por bloco.")
+    limit: z10.number().int().min(1).max(300).describe("M\xE1ximo de registros por bloco. N\xE3o afeta o resumo."),
+    offset: z10.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, project_status, limit }, ctx) => {
+  handler: async ({ start_date, end_date, project_status, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "marketing");
-    let projectsQuery = supabase.from("marketing_projects").select("id, name, description, status, start_date, target_date, budget_planned, budget_actual, owner_user_id").lte("start_date", end_date).order("target_date").limit(limit);
+    const from = offset ?? 0;
+    const to = from + limit - 1;
+    let projectsQuery = supabase.from("marketing_projects").select("id, name, description, status, start_date, target_date, budget_planned, budget_actual, owner_user_id").lte("start_date", end_date).order("target_date").order("id").range(from, to);
     if (project_status) projectsQuery = projectsQuery.eq("status", project_status);
-    const [projectsResult, tasksResult, contentResult] = await Promise.all([
+    const [summary, projectsResult, tasksResult, contentResult] = await Promise.all([
+      rpcSummary(supabase, "mcp_marketing_summary", { p_start: start_date, p_end: end_date, p_project_status: project_status || null }),
       projectsQuery,
-      supabase.from("marketing_tasks").select("id, title, description, priority, status, due_date, is_completed, completed_at, assignee_id").gte("due_date", start_date).lte("due_date", end_date).order("due_date").limit(limit),
-      supabase.from("content_pieces").select("id, title, platform, format, scheduled_date, status, hook, cta, published_url, talent_id, pillar_id").gte("scheduled_date", start_date).lte("scheduled_date", end_date).order("scheduled_date").limit(limit)
+      supabase.from("marketing_tasks").select("id, title, description, priority, status, due_date, is_completed, completed_at, assignee_id").gte("due_date", start_date).lte("due_date", end_date).order("due_date").order("id").range(from, to),
+      supabase.from("content_pieces").select("id, title, platform, format, scheduled_date, status, hook, cta, published_url, talent_id, pillar_id").gte("scheduled_date", start_date).lte("scheduled_date", end_date).order("scheduled_date").order("id").range(from, to)
     ]);
     failIf(projectsResult.error);
     failIf(tasksResult.error);
@@ -1115,13 +1247,29 @@ var marketing_overview_default = defineTool10({
     const projects = projectsResult.data ?? [];
     const tasks = tasksResult.data ?? [];
     const content = contentResult.data ?? [];
+    const paginacao = {
+      projetos: pageInfo(num(summary.projetos), projects.length, from),
+      tarefas: pageInfo(num(summary.tarefas), tasks.length, from),
+      conteudos: pageInfo(num(summary.conteudos), content.length, from)
+    };
+    const truncado = paginacao.projetos.truncado || paginacao.tarefas.truncado || paginacao.conteudos.truncado;
     return jsonResult({
       periodo: { inicio: start_date, fim: end_date },
-      resumo: { projetos: projects.length, orcamento_planejado: projects.reduce((s, p) => s + Number(p.budget_planned ?? 0), 0), orcamento_realizado: projects.reduce((s, p) => s + Number(p.budget_actual ?? 0), 0), tarefas: tasks.length, tarefas_concluidas: tasks.filter((t) => t.is_completed).length, conteudos: content.length, conteudos_publicados: content.filter((c) => c.status === "published").length },
+      resumo: {
+        projetos: num(summary.projetos),
+        orcamento_planejado: num(summary.orcamento_planejado),
+        orcamento_realizado: num(summary.orcamento_realizado),
+        tarefas: num(summary.tarefas),
+        tarefas_concluidas: num(summary.tarefas_concluidas),
+        conteudos: num(summary.conteudos),
+        conteudos_publicados: num(summary.conteudos_publicados)
+      },
+      truncado,
+      paginacao,
       projetos: projects,
       tarefas: tasks,
       conteudos: content,
-      observacao: projects.length === limit || tasks.length === limit || content.length === limit ? "Resultado limitado; reduza o per\xEDodo para continuar." : null
+      observacao: truncado ? "Listas cortadas pelo limit; o resumo j\xE1 considera o per\xEDodo inteiro. Use offset (ver paginacao) para as pr\xF3ximas p\xE1ginas." : null
     });
   }
 });
@@ -1129,20 +1277,36 @@ var marketing_overview_default = defineTool10({
 // src/lib/mcp/tools/events-overview.ts
 import { defineTool as defineTool11 } from "npm:@lovable.dev/mcp-js@0.28.0";
 import { z as z11 } from "npm:zod@^3.25.76";
+async function fetchAllRows(build) {
+  const rows = [];
+  const block = 1e3;
+  for (let page = 0; page < 50; page += 1) {
+    const { data, error } = await build(page * block, page * block + block - 1);
+    failIf(error);
+    rows.push(...data ?? []);
+    if ((data ?? []).length < block) break;
+  }
+  return rows;
+}
 var events_overview_default = defineTool11({
   name: "events_overview",
   title: "Vis\xE3o de eventos",
-  description: "Analisa agenda, confirma\xE7\xF5es, presen\xE7a, capacidade, or\xE7amento e custos dos eventos permitidos ao usu\xE1rio.",
+  description: "Analisa agenda, confirma\xE7\xF5es, presen\xE7a, capacidade, or\xE7amento e custos dos eventos permitidos ao usu\xE1rio." + TOTALS_NOTE,
   inputSchema: {
     start_date: z11.string().describe("In\xEDcio do per\xEDodo (YYYY-MM-DD)."),
     end_date: z11.string().describe("Fim do per\xEDodo (YYYY-MM-DD)."),
     status: z11.string().nullable().describe("Status do evento; null para todos."),
-    limit: z11.number().int().min(1).max(200).describe("M\xE1ximo de eventos retornados.")
+    limit: z11.number().int().min(1).max(200).describe("M\xE1ximo de eventos retornados. N\xE3o afeta o resumo."),
+    offset: z11.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, status, limit }, ctx) => {
+  handler: async ({ start_date, end_date, status, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "eventos");
-    let query = supabase.from("events").select("id, title, description, event_type, scheduled_at, ends_at, duration_minutes, modality, address, status, budget, expected_attendees, max_capacity, category, goals").gte("scheduled_at", toIso(start_date) ?? start_date).lte("scheduled_at", toIso(end_date, true) ?? end_date).order("scheduled_at").limit(limit);
+    const from = offset ?? 0;
+    const startIso = toIso(start_date) ?? start_date;
+    const endIso = toIso(end_date, true) ?? end_date;
+    const summary = await rpcSummary(supabase, "mcp_events_summary", { p_start: startIso, p_end: endIso, p_status: status || null });
+    let query = supabase.from("events").select("id, title, description, event_type, scheduled_at, ends_at, duration_minutes, modality, address, status, budget, expected_attendees, max_capacity, category, goals").gte("scheduled_at", startIso).lte("scheduled_at", endIso).order("scheduled_at").order("id").range(from, from + limit - 1);
     if (status) query = query.eq("status", status);
     const eventsResult = await query;
     failIf(eventsResult.error);
@@ -1151,21 +1315,32 @@ var events_overview_default = defineTool11({
     let participants = [];
     let costs = [];
     if (ids.length) {
-      const [participantsResult, costsResult] = await Promise.all([
-        supabase.from("event_participants").select("id, event_id, guest_name, rsvp_status, invited_at, rsvp_responded_at").in("event_id", ids).limit(1e3),
-        supabase.from("event_costs").select("id, event_id, description, category, estimated_value, actual_value, status, supplier, due_date, paid_at").in("event_id", ids).limit(1e3)
+      [participants, costs] = await Promise.all([
+        fetchAllRows((a, b) => supabase.from("event_participants").select("id, event_id, guest_name, rsvp_status, invited_at, rsvp_responded_at").in("event_id", ids).order("id").range(a, b)),
+        fetchAllRows((a, b) => supabase.from("event_costs").select("id, event_id, description, category, estimated_value, actual_value, status, supplier, due_date, paid_at").in("event_id", ids).order("id").range(a, b))
       ]);
-      failIf(participantsResult.error);
-      failIf(costsResult.error);
-      participants = participantsResult.data ?? [];
-      costs = costsResult.data ?? [];
     }
     const rows = events.map((event) => {
       const eventParticipants = participants.filter((p) => p.event_id === event.id);
       const eventCosts = costs.filter((c) => c.event_id === event.id);
       return { ...event, participantes: { total: eventParticipants.length, confirmados: eventParticipants.filter((p) => ["confirmed", "attended"].includes(p.rsvp_status)).length, presentes: eventParticipants.filter((p) => p.rsvp_status === "attended").length, lista: eventParticipants }, custos: { estimado: eventCosts.reduce((s, c) => s + Number(c.estimated_value ?? 0), 0), realizado: eventCosts.reduce((s, c) => s + Number(c.actual_value ?? 0), 0), itens: eventCosts } };
     });
-    return jsonResult({ periodo: { inicio: start_date, fim: end_date }, resumo: { eventos: rows.length, participantes: participants.length, custo_realizado: costs.reduce((s, c) => s + Number(c.actual_value ?? 0), 0) }, eventos: rows, observacao: events.length === limit ? `Resultado limitado a ${limit} eventos.` : null });
+    const total = num(summary.eventos);
+    const page = pageInfo(total, rows.length, from);
+    return jsonResult({
+      periodo: { inicio: start_date, fim: end_date },
+      resumo: {
+        eventos: total,
+        participantes: num(summary.participantes),
+        confirmados: num(summary.confirmados),
+        presentes: num(summary.presentes),
+        custo_estimado: num(summary.custo_estimado),
+        custo_realizado: num(summary.custo_realizado)
+      },
+      ...page,
+      eventos: rows,
+      observacao: page.truncado ? `Lista cortada: ${rows.length} de ${total} eventos. O resumo j\xE1 considera todos; para os demais, chame de novo com offset=${page.proximo_offset}.` : null
+    });
   }
 });
 
@@ -1175,27 +1350,51 @@ import { z as z12 } from "npm:zod@^3.25.76";
 var tasks_overview_default = defineTool12({
   name: "tasks_overview",
   title: "Atividades e pend\xEAncias",
-  description: "Lista e resume atividades internas permitidas ao usu\xE1rio, com respons\xE1veis, prazos, prioridades e v\xEDnculos.",
+  description: "Lista e resume atividades internas permitidas ao usu\xE1rio, com respons\xE1veis, prazos, prioridades e v\xEDnculos." + TOTALS_NOTE,
   inputSchema: {
     start_date: z12.string().nullable().describe("Prazo inicial (YYYY-MM-DD); null sem limite."),
     end_date: z12.string().nullable().describe("Prazo final (YYYY-MM-DD); null sem limite."),
     status: z12.enum(["pending", "in_progress", "done", "overdue", "cancelled", "all"]).describe("Status da atividade."),
     assigned_to: z12.string().uuid().nullable().describe("Respons\xE1vel espec\xEDfico; null para todos os permitidos."),
-    limit: z12.number().int().min(1).max(300).describe("M\xE1ximo de atividades.")
+    limit: z12.number().int().min(1).max(300).describe("M\xE1ximo de atividades na lista. N\xE3o afeta o resumo."),
+    offset: z12.number().int().min(0).optional().describe(OFFSET_DESCRIPTION)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ start_date, end_date, status, assigned_to, limit }, ctx) => {
+  handler: async ({ start_date, end_date, status, assigned_to, limit, offset }, ctx) => {
     const supabase = await requireSector(ctx, "operacoes");
-    let query = supabase.from("internal_tasks").select("id, title, description, status, priority, due_date, due_time, assigned_to, client_id, deal_id, lead_id, activity_type_id, completed_at, created_at, contact_channel").order("due_date", { ascending: true, nullsFirst: false }).limit(limit);
-    if (start_date) query = query.gte("due_date", start_date);
-    if (end_date) query = query.lte("due_date", end_date);
-    if (status !== "all") query = query.eq("status", status);
-    if (assigned_to) query = query.eq("assigned_to", assigned_to);
-    const { data, error } = await query;
-    failIf(error);
-    const tasks = data ?? [];
+    const from = offset ?? 0;
     const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    return jsonResult({ resumo: { atividades: tasks.length, concluidas: tasks.filter((t) => t.status === "done").length, vencidas: tasks.filter((t) => t.status !== "done" && t.status !== "cancelled" && t.due_date && t.due_date < today).length }, atividades: tasks, observacao: tasks.length === limit ? `Resultado limitado a ${limit} atividades.` : null });
+    const filtered = (query) => {
+      let q = query;
+      if (start_date) q = q.gte("due_date", start_date);
+      if (end_date) q = q.lte("due_date", end_date);
+      if (status !== "all") q = q.eq("status", status);
+      if (assigned_to) q = q.eq("assigned_to", assigned_to);
+      return q;
+    };
+    const head = () => filtered(supabase.from("internal_tasks").select("id", { count: "exact", head: true }));
+    const [listResult, doneResult, overdueResult] = await Promise.all([
+      filtered(
+        supabase.from("internal_tasks").select(
+          "id, title, description, status, priority, due_date, due_time, assigned_to, client_id, deal_id, lead_id, activity_type_id, completed_at, created_at, contact_channel",
+          { count: "exact" }
+        )
+      ).order("due_date", { ascending: true, nullsFirst: false }).order("id", { ascending: true }).range(from, from + limit - 1),
+      head().eq("status", "done"),
+      head().not("status", "in", "(done,cancelled)").lt("due_date", today)
+    ]);
+    failIf(listResult.error);
+    failIf(doneResult.error);
+    failIf(overdueResult.error);
+    const tasks = listResult.data ?? [];
+    const total = listResult.count ?? tasks.length;
+    const page = pageInfo(total, tasks.length, from);
+    return jsonResult({
+      resumo: { atividades: total, concluidas: doneResult.count ?? 0, vencidas: overdueResult.count ?? 0 },
+      ...page,
+      atividades: tasks,
+      observacao: page.truncado ? `Lista cortada: ${tasks.length} de ${total} atividades. O resumo j\xE1 considera todas; para as demais, chame de novo com offset=${page.proximo_offset}.` : null
+    });
   }
 });
 
@@ -1272,8 +1471,8 @@ var projectRef = "mtzoavtbtqflufyccern";
 var mcp_default = defineMcp({
   name: "roy-eternum",
   title: "ROY ETERNUM",
-  version: "1.0.0",
-  instructions: "Ferramentas de an\xE1lise de todas as \xE1reas do ROY ETERNUM: vendas, telefonia, RoyZapp, clientes e contratos, Customer Success, financeiro, RH, marketing, eventos, produtos, tarefas e auditoria gerencial. Todas s\xE3o estritamente somente leitura, usam a identidade do usu\xE1rio conectado e respeitam RLS, conta e acesso setorial. N\xE3o solicite dados fora da permiss\xE3o do usu\xE1rio. Datas no formato YYYY-MM-DD.",
+  version: "1.1.0",
+  instructions: "Ferramentas de an\xE1lise de todas as \xE1reas do ROY ETERNUM: vendas, telefonia, RoyZapp, clientes e contratos, Customer Success, financeiro, RH, marketing, eventos, produtos, tarefas e auditoria gerencial. Todas s\xE3o estritamente somente leitura, usam a identidade do usu\xE1rio conectado e respeitam RLS, conta e acesso setorial. N\xE3o solicite dados fora da permiss\xE3o do usu\xE1rio. Datas no formato YYYY-MM-DD. Os resumos e totais s\xE3o calculados no banco sobre o per\xEDodo/filtro inteiro; o limit corta apenas as listas, e cada resposta informa total_no_periodo, devolvidos, truncado e proximo_offset (use offset para a pr\xF3xima p\xE1gina). Para vendas fechadas em um per\xEDodo, use sales_deals com date_field=won_at e status=won.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated"

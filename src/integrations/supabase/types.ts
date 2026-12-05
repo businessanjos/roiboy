@@ -33407,6 +33407,69 @@ export type Database = {
         Args: { p_from: string; p_inclusive?: boolean; p_rule: Json }
         Returns: string
       }
+      mcp_clients_contracts_summary: {
+        Args: {
+          p_exclude: string[]
+          p_expiring_before: string
+          p_search: string
+          p_status: string
+        }
+        Returns: Json
+      }
+      mcp_cs_activity_summary: {
+        Args: { p_client: string; p_end: string; p_start: string }
+        Returns: Json
+      }
+      mcp_events_summary: {
+        Args: { p_end: string; p_start: string; p_status: string }
+        Returns: Json
+      }
+      mcp_financial_summary: {
+        Args: {
+          p_end: string
+          p_entry_type: string
+          p_start: string
+          p_status: string
+        }
+        Returns: Json
+      }
+      mcp_hr_summary: {
+        Args: { p_department: string; p_status: string }
+        Returns: Json
+      }
+      mcp_marketing_summary: {
+        Args: { p_end: string; p_project_status: string; p_start: string }
+        Returns: Json
+      }
+      mcp_sales_deals_summary: {
+        Args: {
+          p_date_field?: string
+          p_end: string
+          p_search: string
+          p_start: string
+          p_status: string
+        }
+        Returns: Json
+      }
+      mcp_sales_goals_commissions_summary: {
+        Args: {
+          p_end: string
+          p_end_ts: string
+          p_start: string
+          p_start_ts: string
+        }
+        Returns: Json
+      }
+      mcp_telephony_calls_summary: {
+        Args: {
+          p_agent: string
+          p_campaign: string
+          p_direction: string
+          p_end: string
+          p_start: string
+        }
+        Returns: Json
+      }
       merge_deals_reversible: {
         Args: { p_data: Json; p_source: string; p_target: string }
         Returns: string

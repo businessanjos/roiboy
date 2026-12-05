@@ -939,6 +939,13 @@
       "when": 1796390212619,
       "tag": "0133_cr_commission_entry_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1796501793776,
+      "tag": "0134_mcp_period_summaries",
+      "breakpoints": true
     }
   ]
 }
